@@ -79,20 +79,47 @@ if (-not [string]::IsNullOrWhiteSpace($SignedExePath)) {
         if ($LASTEXITCODE -ne 0) { throw "Icon generation failed." }
     }
 
-    # 2. Locate MSBuild (Visual Studio 2022 Enterprise/Pro/Community/BuildTools or .NET Framework fallback)
-    $msbuildCandidates = @(
-        'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe',
-        'C:\Program Files\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe',
-        'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe',
-        'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe',
-        'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe'
-    )
-    $msbuild = $msbuildCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $msbuild) { throw "MSBuild.exe not found." }
+    # 2. Locate modern MSBuild (PATH via setup-msbuild, vswhere.exe for VS 2022/2026+, or known paths)
+    $msbuild = $null
+    $cmdMsbuild = Get-Command msbuild.exe -ErrorAction SilentlyContinue
+    if ($cmdMsbuild -and ($cmdMsbuild.Source -notmatch 'Microsoft\.NET\\Framework')) {
+        $msbuild = $cmdMsbuild.Source
+    }
+    if (-not $msbuild) {
+        $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+        if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+            $found = & $vswhere -latest -prerelease -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' 2>$null | Select-Object -First 1
+            if ($found -and (Test-Path -LiteralPath $found -PathType Leaf)) {
+                $msbuild = $found
+            }
+        }
+    }
+    if (-not $msbuild) {
+        $msbuildCandidates = @(
+            'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe',
+            'C:\Program Files\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe',
+            'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe',
+            'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe'
+        )
+        $msbuild = $msbuildCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    }
+    if (-not $msbuild) { throw "Modern MSBuild.exe (VS 2022/2026+ or Build Tools) was not found." }
 
-    Write-Host "Building MajorCraftLauncher v$Version with $msbuild ..."
+    # Detect installed .NET Framework Targeting Pack (prefer v4.7.1, fall back to v4.7.2 or v4.8 on newer CI images)
+    $refRoot = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework'
+    $targetFw = 'v4.7.1'
+    if (Test-Path -LiteralPath $refRoot -PathType Container) {
+        foreach ($cand in @('v4.7.1', 'v4.7.2', 'v4.8', 'v4.8.1')) {
+            if (Test-Path -LiteralPath (Join-Path $refRoot "$cand\mscorlib.dll") -PathType Leaf) {
+                $targetFw = $cand
+                break
+            }
+        }
+    }
+
+    Write-Host "Building MajorCraftLauncher v$Version ($targetFw) with $msbuild ..."
     $csproj = Join-Path $root 'MajorCraftLauncher.csproj'
-    & $msbuild $csproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:Deterministic=true /nologo /v:minimal
+    & $msbuild $csproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:TargetFrameworkVersion=$targetFw /p:Deterministic=true /nologo /v:minimal
     if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
 
     $exePath = Join-Path $root 'bin\Release\MajorCraft.exe'
