@@ -135,7 +135,7 @@ jobs:
         if: steps.meta.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: powershell
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = '${{ steps.meta.outputs.tag }}'
@@ -164,9 +164,10 @@ jobs:
             "release-dist\SHA256SUMS.txt"
           )
 
-          $exists = $false
+          $ErrorActionPreference = 'Continue'
           & gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
 
           if ($exists) {
             & gh release upload $tag @files --clobber
