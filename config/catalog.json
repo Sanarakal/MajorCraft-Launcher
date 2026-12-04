@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "hitech",
+      "name": "Лёгкий HiTech",
+      "minecraft": "1.21.1",
+      "address": "world404.ru:25565",
+      "accountMode": "local",
+      "gameSource": "official",
+      "guestAccess": false,
+      "authMode": "authlib-injector",
+      "authlibInjectorUrl": "https://world404.ru/api/authlib-injector",
+      "accountUrl": "https://world404.ru/cabinet",
+      "loader": "Fabric 0.20.1",
+      "packVersion": "0.2.4",
+      "packUrl": "/downloads/Hitech-0.2.4.mrpack",
+      "packSha256": "1077563b1bae7244661824e5b913ba0f87d24398aae6295f1483f44a7d5304a1",
+      "instanceId": "VoxelGate · Лёгкий HiTech",
+      "description": "Индустриальное выживание на Fabric 1.21.1 с Tech Reborn, голосовым чатом (Caps Lock / V), мини-картой Xaero, 1-клик приватами (M), Sodium и шейдерами Iris (вкл/выкл: K).",
+      "mods": [
+        {
+          "name": "Tech Reborn",
+          "version": "5.11.19",
+          "url": "https://modrinth.com/mod/techreborn/version/CNwZZ4FD"
+        },
+        {
+          "name": "Reborn Core",
+          "version": "5.11.19",
+          "url": "https://modrinth.com/mod/reborncore/version/QtkC5plA"
+        },
+        {
+          "name": "Fabric API",
+          "version": "0.116.18+1.21.1",
+          "url": "https://modrinth.com/mod/fabric-api/version/5SwzqWUu"
+        },
+        {
+          "name": "Xaero's Minimap",
+          "version": "fabric-1.21.1-26.6.0",
+          "url": "https://modrinth.com/mod/xaeros-minimap/version/W4dcLcUs"
+        },
+        {
+          "name": "Xaero's World Map",
+          "version": "fabric-1.21.1-1.47.0",
+          "url": "https://modrinth.com/mod/xaeros-world-map/version/XIR7GzC3"
+        },
+        {
+          "name": "Open Parties and Claims",
+          "version": "fabric-1.21.1-0.34.1",
+          "url": "https://modrinth.com/mod/open-parties-and-claims/version/FkGpTyjL"
+        },
+        {
+          "name": "Forge Config API Port",
+          "version": "v21.1.6-1.21.1-Fabric",
+          "url": "https://modrinth.com/mod/forge-config-api-port/version/N5qzq0XV"
+        },
+        {
+          "name": "EMI",
+          "version": "1.1.24+1.21.1+fabric",
+          "url": "https://modrinth.com/mod/emi/version/on5GT1qh"
+        },
+        {
+          "name": "Jade",
+          "version": "15.10.6+fabric",
+          "url": "https://modrinth.com/mod/jade/version/adpNvTZS"
+        },
+        {
+          "name": "AppleSkin",
+          "version": "3.0.6+mc1.21",
+          "url": "https://modrinth.com/mod/appleskin/version/b5ZiCjAr"
+        },
+        {
+          "name": "Sodium",
+          "version": "0.6.13+mc1.21.1",
+          "url": "https://modrinth.com/mod/sodium/version/u1OEbNKx"
+        },
+        {
+          "name": "Iris Shaders",
+          "version": "1.8.8+mc1.21.1",
+          "url": "https://modrinth.com/mod/iris/version/zsoi0dso"
+        },
+        {
+          "name": "Lithium",
+          "version": "0.15.4+mc1.21.1",
+          "url": "https://modrinth.com/mod/lithium/version/N08Z8wog"
+        },
+        {
+          "name": "FerriteCore",
+          "version": "7.0.3-fabric",
+          "url": "https://modrinth.com/mod/ferrite-core/version/sOzRw3CG"
+        },
+        {
+          "name": "ImmediatelyFast",
+          "version": "1.6.15+1.21.1",
+          "url": "https://modrinth.com/mod/immediatelyfast/version/aLnBqxFW"
+        },
+        {
+          "name": "Entity Culling",
+          "version": "1.12.2-mc1.21.1",
+          "url": "https://modrinth.com/mod/entityculling/version/sbniofKw"
+        },
+        {
+          "name": "Packet Fixer",
+          "version": "3.3.1",
+          "url": "https://modrinth.com/mod/packet-fixer/version/2C41Q8WX"
+        },
+        {
+          "name": "Simple Voice Chat",
+          "version": "fabric-1.21.1-2.6.22",
+          "url": "https://modrinth.com/mod/simple-voice-chat/version/VS5X7jZd"
+        },
+        {
+          "name": "Complementary Reimagined",
+          "version": "r5.10.1",
+          "url": "https://modrinth.com/shader/complementary-reimagined/version/fokAwHpM"
+        },
+        {
+          "name": "MakeUp - Ultra Fast",
+          "version": "9.6b",
+          "url": "https://modrinth.com/shader/makeup-ultra-fast-shaders/version/lmC9ppNR"
+        }
+      ]
+    }
+  ]
+}

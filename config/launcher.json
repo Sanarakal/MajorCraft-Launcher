@@ -1,0 +1,10 @@
+{
+  "name": "МайорКрафт",
+  "accent": "#FF6B2B",
+  "siteUrl": "https://world404.ru",
+  "catalogUrl": "https://world404.ru/catalog.json",
+  "manifestUrl": "https://world404.ru/api/launcher/windows-manifest.json",
+  "authlibInjectorUrl": "https://world404.ru/api/authlib-injector",
+  "accountUrl": "https://world404.ru/cabinet",
+  "registerUrl": "https://world404.ru/register"
+}

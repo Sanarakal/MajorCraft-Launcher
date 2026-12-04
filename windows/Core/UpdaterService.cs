@@ -1,0 +1,534 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MajorCraftLauncher.Core
+{
+    public sealed class UpdateCheckResult
+    {
+        public bool UpdateAvailable { get; set; }
+        public bool IsMandatory { get; set; }
+        public Version CurrentVersion { get; set; }
+        public Version LatestVersion { get; set; }
+        public WindowsLauncherManifest Manifest { get; set; }
+        public string ResolvedExeUrl { get; set; }
+        public string ErrorMessage { get; set; }
+    }
+
+    public sealed class AuthenticodeInfo
+    {
+        public bool IsValid { get; set; }
+        public string SignerSubject { get; set; }
+        public string SignerDisplayName { get; set; }
+        public int TrustErrorCode { get; set; }
+    }
+
+    public sealed class UpdaterService
+    {
+        private static readonly HttpClient Http = CreateHttpClient();
+
+        private static HttpClient CreateHttpClient()
+        {
+            var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/" + GetCurrentVersionString());
+            return client;
+        }
+
+        public static Version GetCurrentVersion()
+        {
+            var ver = Assembly.GetExecutingAssembly().GetName().Version;
+            if (ver == null) return new Version(2, 1, 0);
+            return new Version(ver.Major, ver.Minor, Math.Max(0, ver.Build));
+        }
+
+        public static string GetCurrentVersionString()
+        {
+            var v = GetCurrentVersion();
+            return string.Format("{0}.{1}.{2}", v.Major, v.Minor, Math.Max(0, v.Build));
+        }
+
+        public static string GetCurrentExecutablePath()
+        {
+            try
+            {
+                string path = Process.GetCurrentProcess().MainModule?.FileName;
+                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                    return Path.GetFullPath(path);
+            }
+            catch { }
+            return Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
+        }
+
+        public static bool TryParseSemVer(string raw, out Version version)
+        {
+            version = null;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string cleaned = raw.Trim();
+            if (cleaned.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+                cleaned = cleaned.Substring(1);
+            int dash = cleaned.IndexOfAny(new[] { '-', '+' });
+            if (dash > 0) cleaned = cleaned.Substring(0, dash);
+
+            string[] parts = cleaned.Split('.');
+            if (parts.Length < 2 || parts.Length > 4) return false;
+            if (!int.TryParse(parts[0], out int major) || major < 0) return false;
+            if (!int.TryParse(parts[1], out int minor) || minor < 0) return false;
+            int build = 0;
+            if (parts.Length >= 3 && (!int.TryParse(parts[2], out build) || build < 0)) return false;
+            version = new Version(major, minor, build);
+            return true;
+        }
+
+        public async Task<UpdateCheckResult> CheckForUpdateAsync(LauncherConfig config, CancellationToken ct = default)
+        {
+            Version current = GetCurrentVersion();
+            string manifestUrl = config?.Bootstrap?.ManifestUrl;
+            if (string.IsNullOrWhiteSpace(manifestUrl))
+                manifestUrl = "https://world404.ru/api/launcher/windows-manifest.json";
+
+            try
+            {
+                using (var resp = await Http.GetAsync(manifestUrl, ct).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        return new UpdateCheckResult
+                        {
+                            CurrentVersion = current,
+                            ErrorMessage = "HTTP " + (int)resp.StatusCode
+                        };
+                    }
+
+                    byte[] bytes = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    var manifest = LauncherConfig.ReadJsonBytes<WindowsLauncherManifest>(bytes);
+                    if (manifest == null || !TryParseSemVer(manifest.Version, out Version latest))
+                    {
+                        return new UpdateCheckResult
+                        {
+                            CurrentVersion = current,
+                            ErrorMessage = "Некорректный формат манифеста обновлений."
+                        };
+                    }
+
+                    bool mandatory = TryParseSemVer(manifest.MinVersion, out Version minVer) && current < minVer;
+                    bool hasNewer = latest > current;
+                    string exeUrl = ResolveUrl(config?.Bootstrap?.SiteUrl ?? "https://world404.ru", manifest.ExeUrl);
+                    bool canSelfUpdate = hasNewer
+                        && !string.IsNullOrWhiteSpace(exeUrl)
+                        && !string.IsNullOrWhiteSpace(manifest.ExeSha256);
+
+                    return new UpdateCheckResult
+                    {
+                        UpdateAvailable = canSelfUpdate,
+                        IsMandatory = mandatory && canSelfUpdate,
+                        CurrentVersion = current,
+                        LatestVersion = latest,
+                        Manifest = manifest,
+                        ResolvedExeUrl = exeUrl
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                return new UpdateCheckResult
+                {
+                    CurrentVersion = current,
+                    ErrorMessage = ex.Message
+                };
+            }
+        }
+
+        public async Task<string> DownloadAndVerifyUpdateAsync(
+            LauncherConfig config,
+            UpdateCheckResult update,
+            Action<string> log,
+            IProgress<ProgressUpdate> progress,
+            CancellationToken ct = default)
+        {
+            if (update == null || !update.UpdateAvailable || update.Manifest == null)
+                throw new InvalidOperationException("Нет доступного обновления для установки.");
+            if (string.IsNullOrWhiteSpace(update.ResolvedExeUrl))
+                throw new InvalidOperationException("В манифесте не указан URL обновлённого файла.");
+            if (string.IsNullOrWhiteSpace(update.Manifest.ExeSha256))
+                throw new InvalidOperationException("В манифесте отсутствует контрольная сумма SHA-256.");
+
+            string updatesDir = Path.Combine(config.DataDir, "updates");
+            Directory.CreateDirectory(updatesDir);
+            string verStr = update.LatestVersion != null ? update.LatestVersion.ToString(3) : "next";
+            string tmpPath = Path.Combine(updatesDir, "MajorCraft-" + verStr + ".exe.tmp");
+            string readyPath = Path.Combine(updatesDir, "MajorCraft-" + verStr + ".exe");
+
+            log?.Invoke("[Updater] Скачиваем обновление v" + verStr + " с " + update.ResolvedExeUrl + "…");
+            progress?.Report(new ProgressUpdate
+            {
+                StageTitle = "Обновление лаунчера v" + verStr,
+                Detail = "Загрузка исполняемого файла…",
+                Percent = 5
+            });
+
+            try
+            {
+                using (var resp = await Http.GetAsync(update.ResolvedExeUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    long total = resp.Content.Headers.ContentLength ?? update.Manifest.ExeSize ?? 0;
+                    using (var input = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var output = File.Create(tmpPath))
+                    {
+                        byte[] buf = new byte[65536];
+                        long received = 0;
+                        while (true)
+                        {
+                            int n = await input.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false);
+                            if (n == 0) break;
+                            await output.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
+                            received += n;
+                            if (total > 0)
+                            {
+                                double pct = Math.Min(88.0, 5.0 + (received * 83.0 / total));
+                                progress?.Report(new ProgressUpdate
+                                {
+                                    StageTitle = "Обновление лаунчера v" + verStr,
+                                    Detail = string.Format("{0:F0} / {1:F0} КБ", received / 1024.0, total / 1024.0),
+                                    Percent = pct
+                                });
+                            }
+                        }
+                    }
+                }
+
+                progress?.Report(new ProgressUpdate
+                {
+                    StageTitle = "Обновление лаунчера v" + verStr,
+                    Detail = "Проверка SHA-256 и цифровой подписи…",
+                    Percent = 92
+                });
+
+                // 1. Validate MZ PE header & file size
+                var info = new FileInfo(tmpPath);
+                if (info.Length < 4096 || (update.Manifest.ExeSize.HasValue && update.Manifest.ExeSize.Value > 0 && info.Length != update.Manifest.ExeSize.Value))
+                    throw new InvalidDataException("Размер скачанного обновления не совпадает с манифестом.");
+
+                byte[] header = new byte[2];
+                using (var fs = File.OpenRead(tmpPath))
+                {
+                    if (fs.Read(header, 0, 2) != 2 || header[0] != (byte)'M' || header[1] != (byte)'Z')
+                        throw new InvalidDataException("Скачанный файл не является исполняемым PE-файлом Windows.");
+                }
+
+                // 2. Strict SHA-256 verification
+                if (!RuntimeManager.MatchesSha256(tmpPath, update.Manifest.ExeSha256))
+                    throw new InvalidDataException("Контрольная сумма SHA-256 обновления не совпала! Установка отменена.");
+
+                // 3. Authenticode continuity verification:
+                //    If the currently running binary is authenticode-signed by a trusted publisher,
+                //    refuse any unsigned or differently signed update to protect against server compromise.
+                string currentExe = GetCurrentExecutablePath();
+                var currentSig = InspectAuthenticode(currentExe);
+                var newSig = InspectAuthenticode(tmpPath);
+                if (currentSig.IsValid)
+                {
+                    if (!newSig.IsValid)
+                        throw new InvalidDataException("Безопасность: текущий лаунчер подписан (" + currentSig.SignerDisplayName + "), но скачанное обновление не имеет валидной цифровой подписи.");
+                    if (!string.Equals(currentSig.SignerSubject, newSig.SignerSubject, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Безопасность: издатель цифровой подписи обновления не совпадает с текущим лаунчером.");
+                    log?.Invoke("[Updater] Цифровая подпись Authenticode подтверждена: " + newSig.SignerDisplayName);
+                }
+                else if (newSig.IsValid)
+                {
+                    log?.Invoke("[Updater] Новая версия подписана: " + newSig.SignerDisplayName);
+                }
+
+                if (File.Exists(readyPath)) File.Delete(readyPath);
+                File.Move(tmpPath, readyPath);
+                log?.Invoke("[Updater] Обновление проверено и готово к применению: " + readyPath);
+
+                progress?.Report(new ProgressUpdate
+                {
+                    StageTitle = "Обновление лаунчера v" + verStr,
+                    Detail = "Перезапуск с новой версией…",
+                    Percent = 100
+                });
+                return readyPath;
+            }
+            catch
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                throw;
+            }
+        }
+
+        public static void LaunchApplyUpdateHelper(string downloadedExePath, bool noRelaunch = false)
+        {
+            string currentExe = GetCurrentExecutablePath();
+            int currentPid = Process.GetCurrentProcess().Id;
+            string args = string.Format("--apply-update {0} \"{1}\"{2}",
+                currentPid,
+                currentExe,
+                noRelaunch ? " --no-relaunch" : "");
+
+            var psi = new ProcessStartInfo(downloadedExePath, args)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetDirectoryName(currentExe) ?? Environment.CurrentDirectory
+            };
+            Process.Start(psi);
+        }
+
+        /// <summary>
+        /// Handles --apply-update and --cleanup-update CLI flags before WPF UI / single-instance mutex startup.
+        /// Returns true if the process handled a helper command and should exit immediately.
+        /// </summary>
+        public static bool TryHandleUpdaterCliArgs(string[] args)
+        {
+            if (args == null || args.Length == 0) return false;
+
+            if (string.Equals(args[0], "--apply-update", StringComparison.OrdinalIgnoreCase))
+            {
+                if (args.Length < 3 || !int.TryParse(args[1], out int oldPid))
+                    return true;
+
+                string targetPath = Path.GetFullPath(args[2].Trim('"'));
+                bool noRelaunch = false;
+                for (int i = 3; i < args.Length; i++)
+                {
+                    if (string.Equals(args[i], "--no-relaunch", StringComparison.OrdinalIgnoreCase))
+                        noRelaunch = true;
+                }
+
+                ApplyUpdateInPlace(oldPid, targetPath, noRelaunch);
+                return true;
+            }
+
+            if (string.Equals(args[0], "--cleanup-update", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] toDelete = new string[Math.Max(0, args.Length - 1)];
+                Array.Copy(args, 1, toDelete, 0, toDelete.Length);
+                Task.Run(() =>
+                {
+                    for (int attempt = 0; attempt < 10; attempt++)
+                    {
+                        bool anyLeft = false;
+                        foreach (string raw in toDelete)
+                        {
+                            if (string.IsNullOrWhiteSpace(raw)) continue;
+                            string path = raw.Trim('"');
+                            if (!File.Exists(path)) continue;
+                            try { File.Delete(path); }
+                            catch { anyLeft = true; }
+                        }
+                        if (!anyLeft) break;
+                        Thread.Sleep(400);
+                    }
+                });
+                return false;
+            }
+
+            return false;
+        }
+
+        private static void ApplyUpdateInPlace(int oldPid, string targetPath, bool noRelaunch)
+        {
+            string selfPath = GetCurrentExecutablePath();
+            string backupPath = targetPath + ".bak";
+
+            // Wait for the old process to exit and release file locks
+            if (oldPid > 0 && oldPid != Process.GetCurrentProcess().Id)
+            {
+                try
+                {
+                    using (var oldProc = Process.GetProcessById(oldPid))
+                    {
+                        oldProc.WaitForExit(15000);
+                    }
+                }
+                catch { /* already exited */ }
+            }
+
+            string targetDir = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrEmpty(targetDir))
+                Directory.CreateDirectory(targetDir);
+
+            bool movedOriginalToBackup = false;
+            Exception lastError = null;
+
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(backupPath))
+                        File.Delete(backupPath);
+
+                    if (File.Exists(targetPath))
+                    {
+                        File.Move(targetPath, backupPath);
+                        movedOriginalToBackup = true;
+                    }
+
+                    File.Copy(selfPath, targetPath, true);
+                    lastError = null;
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    if (movedOriginalToBackup && !File.Exists(targetPath) && File.Exists(backupPath))
+                    {
+                        try
+                        {
+                            File.Move(backupPath, targetPath);
+                            movedOriginalToBackup = false;
+                        }
+                        catch { }
+                    }
+                    Thread.Sleep(350);
+                }
+            }
+
+            if (lastError != null)
+            {
+                // Ensure rollback if replacement failed
+                if (movedOriginalToBackup && !File.Exists(targetPath) && File.Exists(backupPath))
+                {
+                    try { File.Move(backupPath, targetPath); } catch { }
+                }
+                return;
+            }
+
+            if (!noRelaunch)
+            {
+                try
+                {
+                    string relaunchArgs = string.Format("--cleanup-update \"{0}\" \"{1}\"", selfPath, backupPath);
+                    var psi = new ProcessStartInfo(targetPath, relaunchArgs)
+                    {
+                        UseShellExecute = false,
+                        WorkingDirectory = targetDir ?? Environment.CurrentDirectory
+                    };
+                    Process.Start(psi);
+                }
+                catch { }
+            }
+            else
+            {
+                try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { }
+            }
+        }
+
+        public static AuthenticodeInfo InspectAuthenticode(string filePath)
+        {
+            var result = new AuthenticodeInfo { IsValid = false };
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                return result;
+
+            IntPtr fileInfoPtr = IntPtr.Zero;
+            try
+            {
+                var fileInfo = new WINTRUST_FILE_INFO
+                {
+                    cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)),
+                    pcwszFilePath = filePath,
+                    hFile = IntPtr.Zero,
+                    pgKnownSubject = IntPtr.Zero
+                };
+
+                fileInfoPtr = Marshal.AllocCoTaskMem(Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)));
+                Marshal.StructureToPtr(fileInfo, fileInfoPtr, false);
+
+                var data = new WINTRUST_DATA
+                {
+                    cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_DATA)),
+                    dwUIChoice = 2, // WTD_UI_NONE
+                    fdwRevocationChecks = 0, // WTD_REVOKE_NONE (avoid blocking offline startups)
+                    dwUnionChoice = 1, // WTD_CHOICE_FILE
+                    pFile = fileInfoPtr,
+                    dwStateAction = 0, // WTD_STATEACTION_IGNORE
+                    dwProvFlags = 0x00000080 | 0x00001000 // REVOCATION_CHECK_NONE | CACHE_ONLY_URL_RETRIEVAL
+                };
+
+                Guid action = new Guid("{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}"); // WINTRUST_ACTION_GENERIC_VERIFY_V2
+                int status = WinVerifyTrust(IntPtr.Zero, ref action, ref data);
+                result.TrustErrorCode = status;
+
+                if (status == 0)
+                {
+                    result.IsValid = true;
+                    try
+                    {
+                        using (var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(filePath)))
+                        {
+                            result.SignerSubject = cert.Subject;
+                            result.SignerDisplayName = cert.GetNameInfo(X509NameType.SimpleName, false);
+                            if (string.IsNullOrWhiteSpace(result.SignerDisplayName))
+                                result.SignerDisplayName = cert.Subject;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch
+            {
+                result.IsValid = false;
+            }
+            finally
+            {
+                if (fileInfoPtr != IntPtr.Zero)
+                {
+                    Marshal.DestroyStructure(fileInfoPtr, typeof(WINTRUST_FILE_INFO));
+                    Marshal.FreeCoTaskMem(fileInfoPtr);
+                }
+            }
+
+            return result;
+        }
+
+        private static string ResolveUrl(string siteOrigin, string rawUrl)
+        {
+            if (string.IsNullOrWhiteSpace(rawUrl)) return null;
+            string trimmed = rawUrl.Trim();
+            if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                return trimmed;
+            if (trimmed.StartsWith("/"))
+                return (siteOrigin ?? "https://world404.ru").TrimEnd('/') + trimmed;
+            return null;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct WINTRUST_FILE_INFO
+        {
+            public uint cbStruct;
+            [MarshalAs(UnmanagedType.LPWStr)]
+            public string pcwszFilePath;
+            public IntPtr hFile;
+            public IntPtr pgKnownSubject;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct WINTRUST_DATA
+        {
+            public uint cbStruct;
+            public IntPtr pPolicyCallbackData;
+            public IntPtr pSIPClientData;
+            public uint dwUIChoice;
+            public uint fdwRevocationChecks;
+            public uint dwUnionChoice;
+            public IntPtr pFile;
+            public uint dwStateAction;
+            public IntPtr hWVTStateData;
+            public IntPtr pwszURLReference;
+            public uint dwProvFlags;
+            public uint dwUIContext;
+            public IntPtr pSignatureSettings;
+        }
+
+        [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
+        private static extern int WinVerifyTrust(IntPtr hwnd, [In] ref Guid pgActionID, [In] ref WINTRUST_DATA pWVTData);
+    }
+}

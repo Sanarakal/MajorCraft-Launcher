@@ -1,0 +1,42 @@
+name: MajorCraft Launcher CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Self-Test Windows Launcher
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate JSON and PowerShell scripts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($j in @('config/launcher.json', 'config/catalog.json')) {
+            $b = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $j).Path)
+            if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) {
+              throw "UTF-8 BOM is not allowed: $j"
+            }
+            $null = Get-Content -LiteralPath $j -Raw -Encoding UTF8 | ConvertFrom-Json
+            Write-Host "JSON OK: $j"
+          }
+          foreach ($s in Get-ChildItem -Path 'windows' -Filter '*.ps1') {
+            $t = $null; $e = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($s.FullName, [ref]$t, [ref]$e)
+            if ($e.Count -gt 0) { throw "PS1 syntax error in $($s.Name): $($e | Out-String)" }
+            Write-Host "PS1 OK: $($s.Name)"
+          }
+
+      - name: Build deterministic MajorCraft.exe and run self-tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\windows\Build-WindowsLauncher.ps1 -SkipPackage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

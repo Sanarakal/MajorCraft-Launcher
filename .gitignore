@@ -1,0 +1,16 @@
+# Build outputs
+windows/bin/
+windows/obj/
+dist/
+release-dist/
+signed-output/
+*.exe
+*.zip
+*.mrpack
+*.jar
+*.pdb
+*.log
+*.user
+.vs/
+Thumbs.db
+.DS_Store

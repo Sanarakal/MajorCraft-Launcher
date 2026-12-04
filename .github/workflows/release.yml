@@ -1,0 +1,173 @@
+name: Release Windows Launcher
+
+on:
+  push:
+    tags:
+      - 'launcher-v*'
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'SemVer version without leading v (e.g. 2.1.0)'
+        required: true
+        type: string
+      sign:
+        description: 'Request SignPath Foundation code signing (requires configured secrets)'
+        required: false
+        default: true
+        type: boolean
+      publish_release:
+        description: 'Create or update GitHub Release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-sign:
+    name: Build, Sign (SignPath), and Package
+    runs-on: windows-latest
+    env:
+      HAS_SIGNPATH_SECRETS: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORG_ID != '' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version and tag
+        id: meta
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            $ver = '${{ inputs.version }}'.Trim().TrimStart('v', 'V')
+            $tag = "launcher-v$ver"
+            $wantSign = '${{ inputs.sign }}' -eq 'true'
+            $wantPublish = '${{ inputs.publish_release }}' -eq 'true'
+          } else {
+            $tag = '${{ github.ref_name }}'
+            $ver = $tag -replace '^(launcher-v|v)', ''
+            $wantSign = $true
+            $wantPublish = $true
+          }
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Invalid SemVer version: $ver"
+          }
+          $doSign = if ($wantSign -and ($env:HAS_SIGNPATH_SECRETS -eq 'true')) { 'true' } else { 'false' }
+          $publishStr = if ($wantPublish) { 'true' } else { 'false' }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "do_sign=$doSign" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "publish=$publishStr" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release version=$ver tag=$tag do_sign=$doSign publish=$publishStr"
+
+      - name: Build deterministic unsigned MajorCraft.exe
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\windows\Build-WindowsLauncher.ps1 -Version '${{ steps.meta.outputs.version }}' -SkipPackage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload unsigned artifact for SignPath
+        id: upload_unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: majorcraft-unsigned-${{ steps.meta.outputs.version }}
+          path: windows/bin/Release/MajorCraft.exe
+          if-no-files-found: error
+
+      - name: Submit signing request to SignPath Foundation
+        if: steps.meta.outputs.do_sign == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ secrets.SIGNPATH_ORG_ID }}'
+          project-slug: 'majorcraft-launcher'
+          signing-policy-slug: 'release-signing'
+          github-artifact-id: '${{ steps.upload_unsigned.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: './signed-output'
+
+      - name: Verify Authenticode signature and timestamp
+        if: steps.meta.outputs.do_sign == 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signedExe = Get-ChildItem -Path './signed-output' -Recurse -Filter 'MajorCraft.exe' | Select-Object -First 1
+          if (-not $signedExe) { throw 'Signed MajorCraft.exe not found in ./signed-output' }
+          $sig = Get-AuthenticodeSignature -LiteralPath $signedExe.FullName
+          Write-Host "Authenticode Status: $($sig.Status)"
+          Write-Host "Signer: $($sig.SignerCertificate.Subject)"
+          Write-Host "Timestamper: $($sig.TimeStamperCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') {
+            throw "Expected Valid Authenticode signature, got $($sig.Status): $($sig.StatusMessage)"
+          }
+          if (-not $sig.TimeStamperCertificate) {
+            throw 'Missing RFC3161 timestamp certificate on signed executable.'
+          }
+
+      - name: Package final release artifacts (EXE + ZIP + SHA256SUMS.txt)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = Join-Path (Get-Location).Path 'release-dist'
+          if ('${{ steps.meta.outputs.do_sign }}' -eq 'true') {
+            $signedExe = (Get-ChildItem -Path './signed-output' -Recurse -Filter 'MajorCraft.exe' | Select-Object -First 1).FullName
+            & .\windows\Build-WindowsLauncher.ps1 -Version '${{ steps.meta.outputs.version }}' -SignedExePath $signedExe -OutputDir $outDir
+          } else {
+            & .\windows\Build-WindowsLauncher.ps1 -Version '${{ steps.meta.outputs.version }}' -SignedExePath 'windows\bin\Release\MajorCraft.exe' -OutputDir $outDir
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload final release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: majorcraft-release-${{ steps.meta.outputs.version }}
+          path: release-dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $ver = '${{ steps.meta.outputs.version }}'
+          $signedNote = if ('${{ steps.meta.outputs.do_sign }}' -eq 'true') {
+            'Free code signing provided by SignPath.io, certificate by SignPath Foundation.'
+          } else {
+            'Unsigned OSS build (SignPath Foundation signing activates automatically once approved).'
+          }
+          $notesLines = @(
+            "## МайорКрафт Windows Launcher v$ver",
+            "",
+            "- Самообновление с проверкой SHA-256 и цифровой подписи Authenticode (WinVerifyTrust).",
+            "- Регистрация протокола majorcraft:// и установка ярлыка в профиль в 1 клик.",
+            "- Умный анализатор крашей с автоматическим скрытием токенов.",
+            "- Загрузка authlib-injector 1.2.8 по SHA-256 (без вшитых сторонних JAR).",
+            "",
+            $signedNote
+          )
+          $notesFile = 'release-notes.md'
+          [IO.File]::WriteAllText($notesFile, ($notesLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+
+          $files = @(
+            "release-dist\MajorCraft-$ver.exe",
+            "release-dist\MajorCraft-Windows.zip",
+            "release-dist\SHA256SUMS.txt"
+          )
+
+          $exists = $false
+          & gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if ($exists) {
+            & gh release upload $tag @files --clobber
+          } else {
+            & gh release create $tag @files --title "MajorCraft Launcher v$ver" --notes-file $notesFile
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
