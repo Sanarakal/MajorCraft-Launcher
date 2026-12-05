@@ -36,10 +36,115 @@ namespace MajorCraftLauncher.Core
 
         private readonly LauncherConfig config;
         private readonly Action<string> log;
+        private volatile bool preferSiteMirror;
+
+        internal sealed class VerifyCacheEntry
+        {
+            public long Size { get; set; }
+            public long MtimeTicks { get; set; }
+            public string Sha512 { get; set; }
+            public string Sha1 { get; set; }
+        }
+
+        internal sealed class ModVerifyCache
+        {
+            private readonly object gate = new object();
+            private readonly Dictionary<string, VerifyCacheEntry> entries = new Dictionary<string, VerifyCacheEntry>(StringComparer.OrdinalIgnoreCase);
+
+            public static ModVerifyCache Load(string path)
+            {
+                var cache = new ModVerifyCache();
+                if (!File.Exists(path)) return cache;
+                try
+                {
+                    var dict = CreateJson().DeserializeObject(File.ReadAllText(path, LauncherConfig.Utf8NoBom)) as Dictionary<string, object>;
+                    if (dict != null)
+                    {
+                        foreach (var kv in dict)
+                        {
+                            var e = kv.Value as Dictionary<string, object>;
+                            if (e == null) continue;
+                            cache.entries[kv.Key] = new VerifyCacheEntry
+                            {
+                                Size = GetLong(e, "size"),
+                                MtimeTicks = GetLong(e, "mtimeTicks"),
+                                Sha512 = GetStr(e, "sha512"),
+                                Sha1 = GetStr(e, "sha1")
+                            };
+                        }
+                    }
+                }
+                catch { }
+                return cache;
+            }
+
+            public bool IsMatch(string relPath, string fullPath, string expectedSha512, string expectedSha1)
+            {
+                if (!File.Exists(fullPath)) return false;
+                VerifyCacheEntry entry;
+                lock (gate)
+                {
+                    if (!entries.TryGetValue(relPath, out entry) || entry == null) return false;
+                }
+                try
+                {
+                    var fi = new FileInfo(fullPath);
+                    if (fi.Length != entry.Size || fi.LastWriteTimeUtc.Ticks != entry.MtimeTicks) return false;
+                    if (!string.IsNullOrWhiteSpace(expectedSha512))
+                        return string.Equals(entry.Sha512, expectedSha512, StringComparison.OrdinalIgnoreCase);
+                    if (!string.IsNullOrWhiteSpace(expectedSha1))
+                        return string.Equals(entry.Sha1, expectedSha1, StringComparison.OrdinalIgnoreCase);
+                    return true;
+                }
+                catch { return false; }
+            }
+
+            public void Record(string relPath, string fullPath, string sha512, string sha1)
+            {
+                try
+                {
+                    var fi = new FileInfo(fullPath);
+                    if (!fi.Exists) return;
+                    lock (gate)
+                    {
+                        entries[relPath] = new VerifyCacheEntry
+                        {
+                            Size = fi.Length,
+                            MtimeTicks = fi.LastWriteTimeUtc.Ticks,
+                            Sha512 = sha512,
+                            Sha1 = sha1
+                        };
+                    }
+                }
+                catch { }
+            }
+
+            public void Save(string path)
+            {
+                Dictionary<string, Dictionary<string, object>> snapshot;
+                lock (gate)
+                {
+                    snapshot = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var kv in entries)
+                    {
+                        snapshot[kv.Key] = new Dictionary<string, object>
+                        {
+                            { "size", kv.Value.Size },
+                            { "mtimeTicks", kv.Value.MtimeTicks },
+                            { "sha512", kv.Value.Sha512 ?? "" },
+                            { "sha1", kv.Value.Sha1 ?? "" }
+                        };
+                    }
+                }
+                string raw = CreateJson().Serialize(snapshot);
+                LauncherConfig.AtomicWriteBytes(path, LauncherConfig.Utf8NoBom.GetBytes(raw));
+            }
+        }
 
         private sealed class DownloadItem
         {
             public List<string> Urls = new List<string>();
+            public string RelPath;
             public string Destination;
             public string Sha1;
             public string Sha512;
@@ -508,6 +613,23 @@ namespace MajorCraftLauncher.Core
             return urls;
         }
 
+        public static List<string> OrderUrlsWithStickyMirror(IList<string> urls, bool preferMirror, string siteOrigin)
+        {
+            var result = new List<string>(urls?.Count ?? 0);
+            if (urls == null || urls.Count == 0) return result;
+            string cleanOrigin = (siteOrigin ?? "https://world404.ru").TrimEnd('/');
+            if (preferMirror && urls.Count > 1)
+            {
+                foreach (string u in urls)
+                    if (u.StartsWith(cleanOrigin, StringComparison.OrdinalIgnoreCase)) result.Add(u);
+                foreach (string u in urls)
+                    if (!u.StartsWith(cleanOrigin, StringComparison.OrdinalIgnoreCase)) result.Add(u);
+                return result;
+            }
+            result.AddRange(urls);
+            return result;
+        }
+
         private async Task EnsureModpackAsync(
             ServerProfile profile,
             string instanceDir,
@@ -543,6 +665,10 @@ namespace MajorCraftLauncher.Core
             var modDownloads = new List<DownloadItem>();
             var expectedModFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string siteOrigin = config.Bootstrap?.SiteUrl ?? "https://world404.ru";
+            string verifyCachePath = Path.Combine(instanceDir, ".verify-cache.json");
+            var verifyCache = forceRepair ? new ModVerifyCache() : ModVerifyCache.Load(verifyCachePath);
+            bool verifyCacheDirty = forceRepair;
+            int cacheHits = 0;
 
             using (var zip = ZipFile.OpenRead(mrpackPath))
             {
@@ -578,9 +704,23 @@ namespace MajorCraftLauncher.Core
                         string sha1 = GetStr(hashes, "sha1");
                         long size = GetLong(f, "fileSize");
 
-                        bool valid = !string.IsNullOrWhiteSpace(sha512)
-                            ? RuntimeManager.MatchesSha512(dest, sha512)
-                            : (!string.IsNullOrWhiteSpace(sha1) ? RuntimeManager.MatchesSha1(dest, sha1) : File.Exists(dest));
+                        bool valid = false;
+                        if (!forceRepair && verifyCache.IsMatch(relPath, dest, sha512, sha1))
+                        {
+                            valid = true;
+                            cacheHits++;
+                        }
+                        else
+                        {
+                            valid = !string.IsNullOrWhiteSpace(sha512)
+                                ? RuntimeManager.MatchesSha512(dest, sha512)
+                                : (!string.IsNullOrWhiteSpace(sha1) ? RuntimeManager.MatchesSha1(dest, sha1) : File.Exists(dest));
+                            if (valid)
+                            {
+                                verifyCache.Record(relPath, dest, sha512, sha1);
+                                verifyCacheDirty = true;
+                            }
+                        }
 
                         if (!valid)
                         {
@@ -592,6 +732,7 @@ namespace MajorCraftLauncher.Core
                             modDownloads.Add(new DownloadItem
                             {
                                 Urls = urls,
+                                RelPath = relPath,
                                 Destination = dest,
                                 Sha1 = sha1,
                                 Sha512 = sha512,
@@ -701,14 +842,26 @@ namespace MajorCraftLauncher.Core
             {
                 log(string.Format("[Modpack] Скачиваем {0} файлов сборки (Dual-Mirror CDN)…", modDownloads.Count));
                 await DownloadBatchAsync(modDownloads, "Шаг 4/5 · Моды «" + profile.Name + "»", progress, ct, concurrency: 4).ConfigureAwait(false);
+                foreach (var dl in modDownloads)
+                {
+                    if (!string.IsNullOrWhiteSpace(dl.RelPath))
+                    {
+                        verifyCache.Record(dl.RelPath, dl.Destination, dl.Sha512, dl.Sha1);
+                        verifyCacheDirty = true;
+                    }
+                }
             }
             else
             {
-                log("[Modpack] Все " + expectedModFiles.Count + " модов сборки проверены и актуальны.");
+                log(string.Format("[Modpack] Все {0} модов сборки проверены и актуальны (быстрый кэш: {1}).", expectedModFiles.Count, cacheHits));
+            }
+            if (verifyCacheDirty)
+            {
+                try { verifyCache.Save(verifyCachePath); } catch { }
             }
         }
 
-        private static void EnsureDefaultOptions(string instanceDir)
+        internal static void EnsureDefaultOptions(string instanceDir)
         {
             string optionsPath = Path.Combine(instanceDir, "options.txt");
             bool hasRuPack = File.Exists(Path.Combine(instanceDir, "resourcepacks", "MajorCraft-RU.zip"));
@@ -732,7 +885,7 @@ namespace MajorCraftLauncher.Core
                     "key_key.push_to_talk:key.keyboard.caps.lock",
                     "key_key.voice_chat:key.keyboard.v",
                     "key_key.mute_microphone:key.keyboard.h",
-                    "key_key.voice_chat_group:key.keyboard.j",
+                    "key_key.voice_chat_group:key.keyboard.u",
                     "key_key.disable_voice_chat:key.keyboard.unknown",
                     "key_key.hide_icons:key.keyboard.unknown"
                 }) + "\n";
@@ -804,7 +957,7 @@ namespace MajorCraftLauncher.Core
                     { "key_key.push_to_talk", "key.keyboard.caps.lock" },
                     { "key_key.voice_chat", "key.keyboard.v" },
                     { "key_key.mute_microphone", "key.keyboard.h" },
-                    { "key_key.voice_chat_group", "key.keyboard.j" },
+                    { "key_key.voice_chat_group", "key.keyboard.u" },
                     { "key_key.disable_voice_chat", "key.keyboard.unknown" },
                     { "key_key.hide_icons", "key.keyboard.unknown" }
                 };
@@ -818,7 +971,7 @@ namespace MajorCraftLauncher.Core
                         changed = true;
                     }
                     else if ((kv.Key == "key_key.mute_microphone" && lines[idx] == prefix + "key.keyboard.m")
-                        || (kv.Key == "key_key.voice_chat_group" && lines[idx] == prefix + "key.keyboard.g"))
+                        || (kv.Key == "key_key.voice_chat_group" && (lines[idx] == prefix + "key.keyboard.g" || lines[idx] == prefix + "key.keyboard.j")))
                     {
                         lines[idx] = prefix + kv.Value;
                         changed = true;
@@ -1022,9 +1175,18 @@ namespace MajorCraftLauncher.Core
         private async Task DownloadSingleWithMirrorsAndRetryAsync(DownloadItem item, Action<int> onBytes, CancellationToken ct)
         {
             Exception lastErr = null;
-            foreach (string url in item.Urls)
+            string siteOrigin = (config.Bootstrap?.SiteUrl ?? "https://world404.ru").TrimEnd('/');
+            var orderedUrls = OrderUrlsWithStickyMirror(item.Urls, preferSiteMirror, siteOrigin);
+            bool externalFailed = false;
+
+            for (int uIdx = 0; uIdx < orderedUrls.Count; uIdx++)
             {
-                for (int attempt = 1; attempt <= 2; attempt++)
+                string url = orderedUrls[uIdx];
+                bool isSiteMirror = url.StartsWith(siteOrigin, StringComparison.OrdinalIgnoreCase);
+                bool hasFallback = uIdx < orderedUrls.Count - 1;
+                int maxAttempts = (!isSiteMirror && hasFallback) ? 1 : 2;
+
+                for (int attempt = 1; attempt <= maxAttempts; attempt++)
                 {
                     ct.ThrowIfCancellationRequested();
                     string dir = Path.GetDirectoryName(item.Destination);
@@ -1032,20 +1194,27 @@ namespace MajorCraftLauncher.Core
                     string tmp = item.Destination + "." + Guid.NewGuid().ToString("N") + ".part";
                     try
                     {
-                        using (var req = new HttpRequestMessage(HttpMethod.Get, url))
-                        using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                        using (var headerCts = (!isSiteMirror && hasFallback)
+                            ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+                            : null)
                         {
-                            resp.EnsureSuccessStatusCode();
-                            using (var input = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                            using (var output = File.Create(tmp))
+                            if (headerCts != null) headerCts.CancelAfter(TimeSpan.FromSeconds(12));
+                            CancellationToken headerToken = headerCts != null ? headerCts.Token : ct;
+                            using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                            using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, headerToken).ConfigureAwait(false))
                             {
-                                var buf = new byte[65536];
-                                while (true)
+                                resp.EnsureSuccessStatusCode();
+                                using (var input = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                                using (var output = File.Create(tmp))
                                 {
-                                    int n = await input.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false);
-                                    if (n == 0) break;
-                                    await output.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
-                                    onBytes?.Invoke(n);
+                                    var buf = new byte[65536];
+                                    while (true)
+                                    {
+                                        int n = await input.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false);
+                                        if (n == 0) break;
+                                        await output.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
+                                        onBytes?.Invoke(n);
+                                    }
                                 }
                             }
                         }
@@ -1056,20 +1225,26 @@ namespace MajorCraftLauncher.Core
                             throw new InvalidDataException("SHA-1 не совпал: " + item.Label);
 
                         LauncherConfig.AtomicMoveFile(tmp, item.Destination);
+                        if (isSiteMirror && externalFailed && !preferSiteMirror)
+                        {
+                            preferSiteMirror = true;
+                            log("[CDN] Внешний CDN медленный/недоступен — переключаем остальные загрузки сразу на зеркало " + siteOrigin);
+                        }
                         return;
                     }
-                    catch (OperationCanceledException) { throw; }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                     catch (Exception ex)
                     {
                         lastErr = ex;
-                        if (attempt < 2) await Task.Delay(350 * attempt, ct).ConfigureAwait(false);
+                        if (!isSiteMirror) externalFailed = true;
+                        if (attempt < maxAttempts) await Task.Delay(350 * attempt, ct).ConfigureAwait(false);
                     }
                     finally
                     {
                         if (File.Exists(tmp)) try { File.Delete(tmp); } catch { }
                     }
                 }
-                if (item.Urls.Count > 1)
+                if (hasFallback)
                     log("[CDN] Переключаемся на резервное зеркало для " + item.Label + "…");
             }
 

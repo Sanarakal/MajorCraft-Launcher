@@ -277,6 +277,138 @@ namespace MajorCraftLauncher.Core
             return RenderDefaultSteveHead();
         }
 
+        private static string ResolveSiteOrigin(ActiveAccount account, string fallbackSiteUrl)
+        {
+            if (!string.IsNullOrWhiteSpace(fallbackSiteUrl))
+                return fallbackSiteUrl.Trim().TrimEnd('/');
+            if (!string.IsNullOrWhiteSpace(account?.AuthServerUrl))
+            {
+                try
+                {
+                    var uri = new Uri(account.AuthServerUrl);
+                    return uri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+                }
+                catch { }
+            }
+            return "https://world404.ru";
+        }
+
+        public async Task UploadSkinAsync(ActiveAccount account, string siteUrl, byte[] pngBytes, bool isSlim, CancellationToken ct = default)
+        {
+            if (account == null || string.IsNullOrWhiteSpace(account.AccessToken))
+                throw new InvalidOperationException("Сначала войди в аккаунт.");
+            if (pngBytes == null || pngBytes.Length < 33 || pngBytes.Length > 128 * 1024)
+                throw new InvalidOperationException("PNG-файл скина должен быть не больше 128 КБ.");
+
+            var json = CreateJson();
+            string origin = ResolveSiteOrigin(account, siteUrl);
+            var payload = new Dictionary<string, object>
+            {
+                ["dataBase64"] = Convert.ToBase64String(pngBytes),
+                ["model"] = isSlim ? "slim" : "classic"
+            };
+            using (var req = new HttpRequestMessage(HttpMethod.Post, origin + "/api/account/skin"))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + account.AccessToken);
+                req.Content = new StringContent(json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                {
+                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    if (!resp.IsSuccessStatusCode)
+                        throw new InvalidOperationException(ExtractError(dict, (int)resp.StatusCode));
+                    account.SkinUrl = GetStr(dict, "skinUrl") ?? account.SkinUrl;
+                    account.SkinModel = GetStr(dict, "skinModel") ?? (isSlim ? "slim" : "classic");
+                }
+            }
+        }
+
+        public async Task UpdateSkinModelAsync(ActiveAccount account, string siteUrl, bool isSlim, CancellationToken ct = default)
+        {
+            if (account == null || string.IsNullOrWhiteSpace(account.AccessToken))
+                throw new InvalidOperationException("Сначала войди в аккаунт.");
+
+            var json = CreateJson();
+            string origin = ResolveSiteOrigin(account, siteUrl);
+            var payload = new Dictionary<string, object> { ["model"] = isSlim ? "slim" : "classic" };
+            using (var req = new HttpRequestMessage(HttpMethod.Post, origin + "/api/account/skin-model"))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + account.AccessToken);
+                req.Content = new StringContent(json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                {
+                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    if (!resp.IsSuccessStatusCode)
+                        throw new InvalidOperationException(ExtractError(dict, (int)resp.StatusCode));
+                    account.SkinModel = GetStr(dict, "skinModel") ?? (isSlim ? "slim" : "classic");
+                }
+            }
+        }
+
+        public async Task<List<CapeChoiceInfo>> FetchCabinetCapesAsync(ActiveAccount account, string siteUrl, CancellationToken ct = default)
+        {
+            var result = new List<CapeChoiceInfo>();
+            if (account == null || string.IsNullOrWhiteSpace(account.AccessToken))
+                return result;
+
+            var json = CreateJson();
+            string origin = ResolveSiteOrigin(account, siteUrl);
+            using (var req = new HttpRequestMessage(HttpMethod.Get, origin + "/api/account/me"))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + account.AccessToken);
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode) return result;
+                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    if (dict == null || !dict.ContainsKey("capes")) return result;
+                    var arr = dict["capes"] as object[];
+                    if (arr == null) return result;
+                    foreach (object item in arr)
+                    {
+                        var c = item as Dictionary<string, object>;
+                        if (c == null) continue;
+                        result.Add(new CapeChoiceInfo
+                        {
+                            Id = GetStr(c, "id"),
+                            Name = GetStr(c, "name"),
+                            RuleText = GetStr(c, "ruleText"),
+                            Unlocked = c.ContainsKey("unlocked") && c["unlocked"] is bool u && u,
+                            Equipped = c.ContainsKey("equipped") && c["equipped"] is bool eq && eq
+                        });
+                    }
+                }
+            }
+            return result;
+        }
+
+        public async Task EquipCapeAsync(ActiveAccount account, string siteUrl, string capeId, CancellationToken ct = default)
+        {
+            if (account == null || string.IsNullOrWhiteSpace(account.AccessToken))
+                throw new InvalidOperationException("Сначала войди в аккаунт.");
+
+            var json = CreateJson();
+            string origin = ResolveSiteOrigin(account, siteUrl);
+            var payload = string.IsNullOrWhiteSpace(capeId)
+                ? new Dictionary<string, object> { ["remove"] = true }
+                : new Dictionary<string, object> { ["capeId"] = capeId };
+
+            using (var req = new HttpRequestMessage(HttpMethod.Post, origin + "/api/account/cape"))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + account.AccessToken);
+                req.Content = new StringContent(json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                {
+                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    if (!resp.IsSuccessStatusCode)
+                        throw new InvalidOperationException(ExtractError(dict, (int)resp.StatusCode));
+                    account.CapeUrl = GetStr(dict, "capeUrl");
+                }
+            }
+        }
+
         public static BitmapSource RenderHeadFromSkinPng(byte[] skinBytes)
         {
             using (var ms = new MemoryStream(skinBytes))

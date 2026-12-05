@@ -102,6 +102,8 @@ namespace MajorCraftLauncher.Core
         [DataMember(Name = "windowHeight")] public int WindowHeight { get; set; } = 720;
         [DataMember(Name = "customServerAddress")] public string CustomServerAddress { get; set; } = "";
         [DataMember(Name = "customJavaPath")] public string CustomJavaPath { get; set; } = "";
+        [DataMember(Name = "customJvmArgs")] public string CustomJvmArgs { get; set; } = "";
+        [DataMember(Name = "language")] public string Language { get; set; } = "ru"; // ru | en
         [DataMember(Name = "dismissInstallPrompt")] public bool DismissInstallPrompt { get; set; } = false;
 
         [OnDeserialized]
@@ -109,6 +111,7 @@ namespace MajorCraftLauncher.Core
         {
             if (string.IsNullOrWhiteSpace(GraphicsPreset)) GraphicsPreset = "auto";
             if (string.IsNullOrWhiteSpace(SelectedProfileId)) SelectedProfileId = "hitech";
+            if (string.IsNullOrWhiteSpace(Language)) Language = "ru";
             if (WindowWidth < 854) WindowWidth = 1280;
             if (WindowHeight < 480) WindowHeight = 720;
         }
@@ -201,6 +204,15 @@ namespace MajorCraftLauncher.Core
         public string VersionName { get; set; }
         public string Motd { get; set; }
         public List<string> PlayerNames { get; set; } = new List<string>();
+    }
+
+    public sealed class CapeChoiceInfo
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string RuleText { get; set; }
+        public bool Unlocked { get; set; }
+        public bool Equipped { get; set; }
     }
 
     public sealed class ProgressUpdate

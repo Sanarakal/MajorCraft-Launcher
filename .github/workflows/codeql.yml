@@ -1,0 +1,40 @@
+name: CodeQL Security Analysis
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 4 * * 1'
+
+jobs:
+  analyze:
+    name: Analyze C# (CodeQL)
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: csharp
+
+      - name: Build Windows Launcher for CodeQL
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\windows\Build-WindowsLauncher.ps1 -SkipIconGen -SkipPackage -SkipSelfTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3

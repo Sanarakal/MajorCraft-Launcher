@@ -39,7 +39,15 @@ namespace MajorCraftLauncher.Core
                         var activity = new Dictionary<string, object>
                         {
                             ["details"] = details ?? "МайорКрафт · world404.ru",
-                            ["state"] = state ?? "Minecraft 1.21.1 Fabric"
+                            ["state"] = state ?? "Minecraft 1.21.1 Fabric",
+                            ["buttons"] = new object[]
+                            {
+                                new Dictionary<string, object>
+                                {
+                                    ["label"] = "Портал world404.ru",
+                                    ["url"] = "https://world404.ru"
+                                }
+                            }
                         };
                         if (startTimestampUnix.HasValue)
                         {
@@ -117,7 +125,8 @@ namespace MajorCraftLauncher.Core
                         ["client_id"] = DefaultClientId
                     };
                     WriteFrame(0, new JavaScriptSerializer().Serialize(hs));
-                    // Read handshake response header (non-blocking best effort)
+                    // Consume handshake reply frame (best-effort with bounded timeout)
+                    ReadFrameBestEffort(450);
                     connected = true;
                     return true;
                 }
@@ -128,6 +137,39 @@ namespace MajorCraftLauncher.Core
                 }
             }
             return false;
+        }
+
+        private void ReadFrameBestEffort(int timeoutMs)
+        {
+            if (pipe == null || !pipe.IsConnected) return;
+            try
+            {
+                var readTask = Task.Run(() =>
+                {
+                    byte[] header = new byte[8];
+                    int read = 0;
+                    while (read < 8)
+                    {
+                        int n = pipe.Read(header, read, 8 - read);
+                        if (n <= 0) return;
+                        read += n;
+                    }
+                    int len = BitConverter.ToInt32(header, 4);
+                    if (len > 0 && len <= 65536)
+                    {
+                        byte[] payload = new byte[len];
+                        int pr = 0;
+                        while (pr < len)
+                        {
+                            int n = pipe.Read(payload, pr, len - pr);
+                            if (n <= 0) break;
+                            pr += n;
+                        }
+                    }
+                });
+                readTask.Wait(timeoutMs);
+            }
+            catch { }
         }
 
         private void WriteFrame(int opcode, string jsonText)

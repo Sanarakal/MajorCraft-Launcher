@@ -273,9 +273,9 @@ namespace MajorCraftLauncher
             var items = new[]
             {
                 new ComboBoxItem { Tag = GpuService.PresetAuto, Content = GpuService.GetPresetDisplayName(GpuService.PresetAuto, primaryGpu) },
-                new ComboBoxItem { Tag = GpuService.PresetUltra, Content = "✨ Ультра · Complementary" },
-                new ComboBoxItem { Tag = GpuService.PresetFast, Content = "⚡ Баланс · MakeUp Fast" },
-                new ComboBoxItem { Tag = GpuService.PresetOff, Content = "🚀 Макс FPS · Без шейдеров" }
+                new ComboBoxItem { Tag = GpuService.PresetUltra, Content = "Ультра · Complementary" },
+                new ComboBoxItem { Tag = GpuService.PresetFast, Content = "Баланс · MakeUp Fast" },
+                new ComboBoxItem { Tag = GpuService.PresetOff, Content = "Макс FPS · Без шейдеров" }
             };
             HeroGraphicsPresetCombo.Items.Clear();
             SettingsGraphicsPresetCombo.Items.Clear();
@@ -353,7 +353,7 @@ namespace MajorCraftLauncher
             HeroProfileName.Text = currentProfile.Name ?? "Лёгкий HiTech";
             HeroProfileDesc.Text = currentProfile.Description ?? "";
             BadgeMcVersion.Text = (currentProfile.Minecraft ?? "1.21.1") + " " + (currentProfile.Loader ?? "Fabric").Split(' ')[0];
-            BadgePackVersion.Text = "Сборка " + (currentProfile.PackVersion ?? "0.2.5");
+            BadgePackVersion.Text = "Сборка " + (currentProfile.PackVersion ?? "0.3.1");
             string addr = config.GetEffectiveServerAddress(currentProfile);
             HeroIpText.Text = addr;
             MonitorCopyBtn.Content = "IP: " + addr;
@@ -364,168 +364,6 @@ namespace MajorCraftLauncher
                 currentProfile.Minecraft, currentProfile.Loader, currentProfile.PackVersion, currentProfile.Mods?.Length ?? 0);
             AutoConnectCheck.Content = "Автоподключение к " + addr + " при запуске";
             RebuildModsCards();
-        }
-
-        private void RebuildModsCards()
-        {
-            ModsCardsPanel.Children.Clear();
-            if (currentProfile?.Mods == null) return;
-
-            string query = (ModSearchBox?.Text ?? "").Trim();
-            string selectedCat = GetSelectedModCategory();
-
-            foreach (var mod in currentProfile.Mods)
-            {
-                string cat = string.IsNullOrWhiteSpace(mod.Category) ? "Утилиты" : mod.Category;
-                if (selectedCat != null && !string.Equals(cat, selectedCat, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (!string.IsNullOrEmpty(query))
-                {
-                    bool hit = (mod.Name ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-                        || (mod.Summary ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
-                        || cat.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (!hit) continue;
-                }
-                ModsCardsPanel.Children.Add(BuildModCard(mod, cat));
-            }
-        }
-
-        private string GetSelectedModCategory()
-        {
-            if (ModCatContent?.IsChecked == true) return "Контент";
-            if (ModCatFps?.IsChecked == true) return "FPS и графика";
-            if (ModCatShaders?.IsChecked == true) return "Шейдеры";
-            if (ModCatSocial?.IsChecked == true) return "Карта и чат";
-            if (ModCatUtils?.IsChecked == true) return "Утилиты";
-            return null;
-        }
-
-        private double ComputeModCardWidth()
-        {
-            double avail = ModsScrollViewer != null && ModsScrollViewer.ViewportWidth > 120
-                ? ModsScrollViewer.ViewportWidth - 6
-                : 1020;
-            int cols = avail >= 920 ? 3 : 2;
-            return Math.Max(260, Math.Floor((avail - (cols * 10)) / cols));
-        }
-
-        private void ModsScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
-        {
-            if (ModsCardsPanel == null || ModsCardsPanel.Children.Count == 0) return;
-            double w = ComputeModCardWidth();
-            foreach (UIElement child in ModsCardsPanel.Children)
-            {
-                if (child is Border b) b.Width = w;
-            }
-        }
-
-        private UIElement BuildModCard(ModInfo mod, string category)
-        {
-            var card = new Border
-            {
-                Width = ComputeModCardWidth(),
-                Margin = new Thickness(0, 0, 10, 10),
-                Padding = new Thickness(14, 12, 14, 12),
-                CornerRadius = new CornerRadius(12),
-                Background = (Brush)FindResource("GlassCardBrush"),
-                BorderBrush = (Brush)FindResource("LineBrush"),
-                BorderThickness = new Thickness(1),
-                Cursor = string.IsNullOrWhiteSpace(mod.Url) ? Cursors.Arrow : Cursors.Hand
-            };
-
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            string initials = "MD";
-            if (!string.IsNullOrWhiteSpace(mod.Name))
-            {
-                var parts = mod.Name.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                initials = parts.Length >= 2
-                    ? (parts[0].Substring(0, 1) + parts[1].Substring(0, 1)).ToUpperInvariant()
-                    : mod.Name.Substring(0, Math.Min(2, mod.Name.Length)).ToUpperInvariant();
-            }
-
-            var badge = new Border
-            {
-                Width = 42,
-                Height = 42,
-                CornerRadius = new CornerRadius(10),
-                Margin = new Thickness(0, 0, 12, 0),
-                VerticalAlignment = VerticalAlignment.Top,
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0x6B, 0x2B)),
-                Background = new LinearGradientBrush(Color.FromArgb(0x38, 0xFF, 0x6B, 0x2B), Color.FromArgb(0x38, 0x8B, 0x5C, 0xF6), 45),
-                Child = new TextBlock
-                {
-                    Text = initials,
-                    FontWeight = FontWeights.ExtraBold,
-                    FontSize = 12.5,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xFE, 0xD7, 0xAA)),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
-            };
-            Grid.SetColumn(badge, 0);
-            grid.Children.Add(badge);
-
-            var stack = new StackPanel();
-            var topRow = new Grid();
-            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var nameBlock = new TextBlock
-            {
-                Text = mod.Name,
-                FontSize = 13.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0)
-            };
-            Grid.SetColumn(nameBlock, 0);
-            topRow.Children.Add(nameBlock);
-            var catPill = new Border
-            {
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                Background = new SolidColorBrush(Color.FromArgb(0x28, 0x8B, 0x5C, 0xF6)),
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(6, 1, 6, 1),
-                Child = new TextBlock { Text = category, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0xDD, 0xD6, 0xFE)) }
-            };
-            Grid.SetColumn(catPill, 1);
-            topRow.Children.Add(catPill);
-            stack.Children.Add(topRow);
-            stack.Children.Add(new TextBlock
-            {
-                Text = "v" + mod.Version,
-                FontSize = 11,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x7D, 0xD3, 0xFC)),
-                Margin = new Thickness(0, 2, 0, 0)
-            });
-            if (!string.IsNullOrWhiteSpace(mod.Summary))
-            {
-                stack.Children.Add(new TextBlock
-                {
-                    Text = mod.Summary,
-                    FontSize = 11.5,
-                    Foreground = (Brush)FindResource("MutedBrush"),
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 4, 0, 0)
-                });
-            }
-            Grid.SetColumn(stack, 1);
-            grid.Children.Add(stack);
-
-            card.Child = grid;
-            if (!string.IsNullOrWhiteSpace(mod.Url))
-            {
-                card.MouseLeftButtonUp += (s, e) => OpenUrl(mod.Url);
-                card.MouseEnter += (s, e) => card.BorderBrush = (Brush)FindResource("VioletBrush");
-                card.MouseLeave += (s, e) => card.BorderBrush = (Brush)FindResource("LineBrush");
-            }
-            return card;
         }
 
         private void ApplyPreferencesToUi()
@@ -548,7 +386,52 @@ namespace MajorCraftLauncher
             WinHeightBox.Text = p.WindowHeight.ToString();
             CustomServerBox.Text = p.CustomServerAddress ?? "";
             CustomJavaBox.Text = p.CustomJavaPath ?? "";
+            if (CustomJvmArgsBox != null) CustomJvmArgsBox.Text = p.CustomJvmArgs ?? "";
+            if (LanguageCombo != null) SelectComboByTag(LanguageCombo, LocalizationService.NormalizeLang(p.Language));
+            ApplyLocalization();
             SyncPresetComboSelections();
+        }
+
+        private void ApplyLocalization()
+        {
+            string lang = LocalizationService.NormalizeLang(config.Preferences?.Language);
+            Title = LocalizationService.T(lang, "WindowTitle");
+            if (NavHomeLabel != null) NavHomeLabel.Text = LocalizationService.T(lang, "NavHome");
+            if (NavModsLabel != null) NavModsLabel.Text = LocalizationService.T(lang, "NavMods");
+            if (NavMediaLabel != null) NavMediaLabel.Text = LocalizationService.T(lang, "NavMedia");
+            if (NavSettingsLabel != null) NavSettingsLabel.Text = LocalizationService.T(lang, "NavSettings");
+            if (NavConsoleLabel != null) NavConsoleLabel.Text = LocalizationService.T(lang, "NavConsole");
+            if (PoseWalkBtn != null) PoseWalkBtn.Content = LocalizationService.T(lang, "PoseWalk");
+            if (PoseIdleBtn != null) PoseIdleBtn.Content = LocalizationService.T(lang, "PoseIdle");
+            if (PoseBackBtn != null) PoseBackBtn.Content = LocalizationService.T(lang, "PoseBack");
+            if (UploadSkinBtn != null) UploadSkinBtn.Content = LocalizationService.T(lang, "SkinUploadBtn");
+            if (SelectCapeBtn != null) SelectCapeBtn.Content = LocalizationService.T(lang, "CapeBtn");
+            if (CabinetBtn != null) CabinetBtn.Content = LocalizationService.T(lang, "CabinetBtn");
+            if (LogoutBtn != null) LogoutBtn.Content = LocalizationService.T(lang, "LogoutBtn");
+            if (SettingsPerfHeaderText != null) SettingsPerfHeaderText.Text = LocalizationService.T(lang, "SettingsPerfHeader");
+            if (SettingsJvmLabelText != null) SettingsJvmLabelText.Text = LocalizationService.T(lang, "SettingsJvmLabel");
+            if (SettingsLangLabelText != null) SettingsLangLabelText.Text = LocalizationService.T(lang, "SettingsLangLabel");
+            if (SettingsApplyBtn != null) SettingsApplyBtn.Content = LocalizationService.T(lang, "SettingsApplyBtn");
+            if (ReportBugBtn != null) ReportBugBtn.Content = LocalizationService.T(lang, "ReportBugBtn");
+            if (MediaHeaderTitle != null) MediaHeaderTitle.Text = LocalizationService.T(lang, "MediaHeader");
+            if (MediaHeaderSub != null) MediaHeaderSub.Text = LocalizationService.T(lang, "MediaSub");
+            if (MediaRefreshBtn != null) MediaRefreshBtn.Content = LocalizationService.T(lang, "MediaRefreshBtn");
+            if (MediaOpenScreensBtn != null) MediaOpenScreensBtn.Content = LocalizationService.T(lang, "MediaOpenScreensBtn");
+            if (MediaBackupWorldsBtn != null) MediaBackupWorldsBtn.Content = LocalizationService.T(lang, "MediaBackupWorldsBtn");
+            if (MediaEmptyText != null) MediaEmptyText.Text = LocalizationService.T(lang, "MediaEmptyScreens");
+            if (!isBusy && PlayButtonText != null) PlayButtonText.Text = LocalizationService.T(lang, "Play");
+        }
+
+        private void Language_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (isInitializingUi) return;
+            if (LanguageCombo?.SelectedItem is ComboBoxItem ci && ci.Tag is string lang)
+            {
+                config.Preferences.Language = LocalizationService.NormalizeLang(lang);
+                config.SavePreferences();
+                ApplyLocalization();
+                UpdateAccountUi();
+            }
         }
 
         private void UpdateRamLabels()
@@ -588,121 +471,6 @@ namespace MajorCraftLauncher
                 RamZoneText.Foreground = new SolidColorBrush(Color.FromRgb(0x86, 0xEF, 0xAC));
                 RamZonePill.Background = new SolidColorBrush(Color.FromArgb(0x24, 0x22, 0xC5, 0x5E));
                 RamZonePill.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, 0x22, 0xC5, 0x5E));
-            }
-        }
-
-        // ==================== ACCOUNTS & 3D SKIN ====================
-
-        private void UpdateAccountUi()
-        {
-            bool showProfile = currentAccount != null && !isAddingAccountMode;
-            LoginFormPanel.Visibility = showProfile ? Visibility.Collapsed : Visibility.Visible;
-            LoggedInPanel.Visibility = showProfile ? Visibility.Visible : Visibility.Collapsed;
-            RefreshSkinBtn.Visibility = showProfile ? Visibility.Visible : Visibility.Collapsed;
-            AddAccountBtn.Visibility = showProfile ? Visibility.Visible : Visibility.Collapsed;
-            CancelAddAccountBtn.Visibility = (!showProfile && savedAccounts.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
-            AuthCardTitle.Text = showProfile ? "ПРОФИЛЬ ИГРОКА" : (isAddingAccountMode ? "ДОБАВИТЬ АККАУНТ" : "АВТОРИЗАЦИЯ");
-
-            if (showProfile)
-            {
-                ProfileUsernameText.Text = currentAccount.Username;
-                bool multi = savedAccounts.Count > 1;
-                AccountSwitcherCombo.Visibility = multi ? Visibility.Visible : Visibility.Collapsed;
-                ProfileUsernameText.Visibility = multi ? Visibility.Collapsed : Visibility.Visible;
-                LoginErrorText.Visibility = Visibility.Collapsed;
-                AccountSubLabel.Text = string.Equals(currentAccount.SkinModel, "slim", StringComparison.OrdinalIgnoreCase)
-                    ? "world404.ru · Slim" : "world404.ru · Classic";
-
-                bool prevInit = isInitializingUi;
-                isInitializingUi = true;
-                AccountSwitcherCombo.Items.Clear();
-                foreach (var acc in savedAccounts)
-                {
-                    AccountSwitcherCombo.Items.Add(new ComboBoxItem { Tag = acc.Uuid, Content = acc.Username });
-                }
-                SelectComboByTag(AccountSwitcherCombo, currentAccount.Uuid);
-                isInitializingUi = prevInit;
-            }
-        }
-
-        private async Task ValidateSavedSessionAsync(ActiveAccount acc)
-        {
-            bool ok = await authService.ValidateOrRefreshAsync(acc);
-            if (!ok)
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    // Guard against race condition if user already switched account or logged out
-                    if (!ReferenceEquals(currentAccount, acc)) return;
-                    AppendLog("[Auth] Сохранённая сессия " + acc.Username + " истекла, требуется повторный вход.");
-                    savedAccounts.RemoveAll(a => string.Equals(a.Uuid, acc.Uuid, StringComparison.OrdinalIgnoreCase));
-                    config.RemoveAccount(acc.Uuid);
-                    currentAccount = savedAccounts.FirstOrDefault();
-                    UpdateAccountUi();
-                    if (currentAccount != null) _ = LoadSkinAndAvatarAsync(currentAccount, false);
-                    ShowToast("Сессия " + acc.Username + " истекла — войди заново", isError: true);
-                });
-                return;
-            }
-            config.SaveSession(acc);
-            await LoadSkinAndAvatarAsync(acc, forceRefresh: false);
-        }
-
-        private async Task LoadSkinAndAvatarAsync(ActiveAccount acc, bool forceRefresh)
-        {
-            if (acc == null) return;
-            byte[] skinBytes = await authService.DownloadSkinBytesAsync(acc, forceRefresh);
-            byte[] capeBytes = await authService.DownloadCapeBytesAsync(acc, forceRefresh);
-            var headBmp = await authService.LoadAvatarHeadAsync(acc, skinBytes);
-            Dispatcher.Invoke(() =>
-            {
-                if (!ReferenceEquals(currentAccount, acc)) return;
-                ProfileAvatarImg.Source = headBmp;
-                Skin3DViewer.SetSkin(skinBytes, acc.SkinModel, capeBytes);
-                AccountSubLabel.Text = string.Equals(acc.SkinModel, "slim", StringComparison.OrdinalIgnoreCase)
-                    ? "world404.ru · Slim" : "world404.ru · Classic";
-            });
-        }
-
-        private async void RefreshSkin_Click(object sender, RoutedEventArgs e)
-        {
-            if (currentAccount == null) return;
-            ShowToast("Обновляем 3D-скин с world404.ru…");
-            await LoadSkinAndAvatarAsync(currentAccount, forceRefresh: true);
-            config.SaveSession(currentAccount);
-            ShowToast("Скин обновлён!");
-        }
-
-        private void AddAccount_Click(object sender, RoutedEventArgs e)
-        {
-            isAddingAccountMode = true;
-            LoginUsernameBox.Clear();
-            LoginPasswordBox.Clear();
-            LoginPasswordPlain.Clear();
-            UpdateAccountUi();
-            LoginUsernameBox.Focus();
-        }
-
-        private void CancelAddAccount_Click(object sender, RoutedEventArgs e)
-        {
-            isAddingAccountMode = false;
-            UpdateAccountUi();
-        }
-
-        private void AccountSwitcher_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (isInitializingUi) return;
-            if (AccountSwitcherCombo.SelectedItem is ComboBoxItem ci && ci.Tag is string uuid)
-            {
-                var next = savedAccounts.FirstOrDefault(a => string.Equals(a.Uuid, uuid, StringComparison.OrdinalIgnoreCase));
-                if (next != null && !ReferenceEquals(next, currentAccount))
-                {
-                    currentAccount = next;
-                    config.SaveAllAccounts(savedAccounts, next.Uuid);
-                    UpdateAccountUi();
-                    _ = LoadSkinAndAvatarAsync(next, false);
-                    ShowToast("Активный аккаунт: " + next.Username);
-                }
             }
         }
 
@@ -1079,6 +847,20 @@ namespace MajorCraftLauncher
 
             try
             {
+                try
+                {
+                    ((IProgress<ProgressUpdate>)progress).Report(new ProgressUpdate
+                    {
+                        StageTitle = "Проверка обновлений сборки…",
+                        Detail = "Сверка каталога с world404.ru",
+                        Percent = 3
+                    });
+                    var refreshTask = RefreshCatalogFromSiteAsync(silent: true);
+                    await Task.WhenAny(refreshTask, Task.Delay(3000, ct));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { /* offline fallback to cached catalog */ }
+
                 if (!forceRepair)
                 {
                     bool valid = await authService.ValidateOrRefreshAsync(currentAccount, ct);
@@ -1146,6 +928,7 @@ namespace MajorCraftLauncher
                 ShowToast("Minecraft запускается — приятной игры!");
                 RefreshDiskUsageAsync();
 
+                Skin3DViewer?.SetExternalPause(true);
                 if (config.Preferences.HideOnLaunch)
                 {
                     await Task.Delay(1800);
@@ -1184,6 +967,7 @@ namespace MajorCraftLauncher
 
             gameSessionTimer.Stop();
             runningGameProcess = null;
+            Skin3DViewer?.SetExternalPause(false);
             ProgressCard.Visibility = Visibility.Collapsed;
             StopGameButton.Visibility = Visibility.Collapsed;
             SetLaunchBusy(false);
@@ -1425,7 +1209,7 @@ namespace MajorCraftLauncher
             isBusy = busy;
             PlayButton.IsEnabled = !busy;
             PlayButtonText.Text = busy ? busyLabel : "ИГРАТЬ НА СЕРВЕРЕ";
-            PlayButtonIcon.Text = busy ? "⏳" : "▶";
+            PlayButtonIcon.Text = busy ? "…" : "▶";
             CancelLaunchButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             if (!busy && launchCts != null)
             {
@@ -1443,16 +1227,20 @@ namespace MajorCraftLauncher
             if (isInitializingUi) return;
             UIElement activeView = ViewHome;
             if (NavMods.IsChecked == true) activeView = ViewMods;
+            else if (NavMedia != null && NavMedia.IsChecked == true) activeView = ViewMedia;
             else if (NavSettings.IsChecked == true) activeView = ViewSettings;
             else if (NavConsole.IsChecked == true) activeView = ViewConsole;
 
             ViewHome.Visibility = ReferenceEquals(activeView, ViewHome) ? Visibility.Visible : Visibility.Collapsed;
             ViewMods.Visibility = ReferenceEquals(activeView, ViewMods) ? Visibility.Visible : Visibility.Collapsed;
+            if (ViewMedia != null) ViewMedia.Visibility = ReferenceEquals(activeView, ViewMedia) ? Visibility.Visible : Visibility.Collapsed;
             ViewSettings.Visibility = ReferenceEquals(activeView, ViewSettings) ? Visibility.Visible : Visibility.Collapsed;
             ViewConsole.Visibility = ReferenceEquals(activeView, ViewConsole) ? Visibility.Visible : Visibility.Collapsed;
 
             if (ReferenceEquals(activeView, ViewSettings))
                 RefreshDiskUsageAsync();
+            else if (ReferenceEquals(activeView, ViewMedia))
+                RefreshMediaTab();
 
             AnimateViewEnter(activeView);
         }
@@ -1611,6 +1399,7 @@ namespace MajorCraftLauncher
             if (int.TryParse(WinHeightBox.Text, out int h) && h >= 480 && h <= 4320) config.Preferences.WindowHeight = h;
             config.Preferences.CustomServerAddress = CustomServerBox.Text.Trim();
             config.Preferences.CustomJavaPath = CustomJavaBox.Text.Trim();
+            if (CustomJvmArgsBox != null) config.Preferences.CustomJvmArgs = CustomJvmArgsBox.Text.Trim();
             config.SavePreferences();
             ApplyProfileToUi();
             ShowToast("Настройки сохранены");
@@ -1651,6 +1440,8 @@ namespace MajorCraftLauncher
             config.Preferences.WindowHeight = 720;
             config.Preferences.CustomServerAddress = "";
             config.Preferences.CustomJavaPath = "";
+            config.Preferences.CustomJvmArgs = "";
+            config.Preferences.Language = "ru";
             config.SavePreferences();
             isInitializingUi = true;
             ApplyPreferencesToUi();
@@ -1689,7 +1480,7 @@ namespace MajorCraftLauncher
         {
             var dlg = new SaveFileDialog
             {
-                FileName = "Hitech-" + (currentProfile.PackVersion ?? "0.2.5") + ".mrpack",
+                FileName = "Hitech-" + (currentProfile.PackVersion ?? "0.3.1") + ".mrpack",
                 Filter = "Сборка Modrinth (*.mrpack)|*.mrpack"
             };
             if (dlg.ShowDialog(this) != true) return;
@@ -1703,144 +1494,6 @@ namespace MajorCraftLauncher
             {
                 ShowToast("Ошибка сохранения: " + ex.Message, isError: true);
             }
-        }
-
-        // ==================== BATCHED DEVTOOLS CONSOLE ====================
-
-        private void AppendLog(string line)
-        {
-            if (string.IsNullOrEmpty(line)) return;
-            fileLogger?.WriteLine(line);
-            string stamped = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + line;
-            pendingLogs.Enqueue(new LogEntry { Text = stamped, Level = ClassifyLogLevel(line) });
-        }
-
-        private static string ClassifyLogLevel(string line)
-        {
-            if (line.IndexOf("[ERROR]", StringComparison.OrdinalIgnoreCase) >= 0
-                || line.IndexOf("[STDERR]", StringComparison.OrdinalIgnoreCase) >= 0
-                || line.IndexOf("/ERROR]", StringComparison.OrdinalIgnoreCase) >= 0
-                || line.IndexOf("Exception", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "error";
-            if (line.IndexOf("/WARN]", StringComparison.OrdinalIgnoreCase) >= 0
-                || line.IndexOf("[WARN]", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "warn";
-            if (line.StartsWith("[MajorCraft]", StringComparison.Ordinal)
-                || line.StartsWith("[Launch]", StringComparison.Ordinal)
-                || line.StartsWith("[GPU]", StringComparison.Ordinal)
-                || line.StartsWith("[Java]", StringComparison.Ordinal)
-                || line.StartsWith("[CDN]", StringComparison.Ordinal)
-                || line.StartsWith("[Updater]", StringComparison.Ordinal)
-                || line.StartsWith("[Auth]", StringComparison.Ordinal)
-                || line.StartsWith("[Protocol]", StringComparison.Ordinal)
-                || line.StartsWith("[Modpack]", StringComparison.Ordinal)
-                || line.StartsWith("[Install]", StringComparison.Ordinal)
-                || line.StartsWith("[Runtime]", StringComparison.Ordinal))
-                return "launcher";
-            return "info";
-        }
-
-        private void FlushPendingLogs()
-        {
-            if (pendingLogs.IsEmpty) return;
-            bool appendedVisible = false;
-            int batch = 0;
-            while (batch < 200 && pendingLogs.TryDequeue(out var entry))
-            {
-                batch++;
-                logHistory.Add(entry);
-                if (logHistory.Count > 1400)
-                {
-                    logHistory.RemoveRange(0, 300);
-                    RebuildConsoleDocument();
-                    return;
-                }
-                if (MatchesConsoleFilter(entry))
-                {
-                    AppendConsoleRun(entry);
-                    appendedVisible = true;
-                }
-            }
-            if (appendedVisible && ConsoleAutoScrollCheck.IsChecked == true)
-                ConsoleRichBox.ScrollToEnd();
-        }
-
-        private bool MatchesConsoleFilter(LogEntry entry)
-        {
-            if (LogFilterErr?.IsChecked == true && entry.Level != "error" && entry.Level != "warn") return false;
-            if (LogFilterLauncher?.IsChecked == true && entry.Level != "launcher") return false;
-            string q = (LogSearchBox?.Text ?? "").Trim();
-            if (!string.IsNullOrEmpty(q) && entry.Text.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) return false;
-            return true;
-        }
-
-        private void AppendConsoleRun(LogEntry entry)
-        {
-            Brush brush = entry.Level == "error" ? LogErrBrush
-                : (entry.Level == "warn" ? LogWarnBrush
-                : (entry.Level == "launcher" ? LogLauncherBrush : LogInfoBrush));
-            consoleParagraph.Inlines.Add(new Run(entry.Text + Environment.NewLine) { Foreground = brush });
-        }
-
-        private void RebuildConsoleDocument()
-        {
-            consoleParagraph.Inlines.Clear();
-            foreach (var entry in logHistory)
-            {
-                if (MatchesConsoleFilter(entry))
-                    AppendConsoleRun(entry);
-            }
-            if (ConsoleAutoScrollCheck.IsChecked == true)
-                ConsoleRichBox.ScrollToEnd();
-        }
-
-        private void LogFilter_Changed(object sender, RoutedEventArgs e)
-        {
-            if (!isInitializingUi) RebuildConsoleDocument();
-        }
-
-        private void LogSearch_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            LogSearchPlaceholder.Visibility = string.IsNullOrEmpty(LogSearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
-            if (!isInitializingUi) RebuildConsoleDocument();
-        }
-
-        private void CopyConsole_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                string all = string.Join(Environment.NewLine, logHistory.Select(x => x.Text));
-                Clipboard.SetText(CrashAnalyzer.SanitizeText(all));
-                ShowToast("Лог скопирован (токены и имя пользователя скрыты)");
-            }
-            catch { }
-        }
-
-        private void ClearConsole_Click(object sender, RoutedEventArgs e)
-        {
-            logHistory.Clear();
-            consoleParagraph.Inlines.Clear();
-        }
-
-        private string BuildDiagnosticsReport()
-        {
-            var sig = UpdaterService.InspectAuthenticode(UpdaterService.GetCurrentExecutablePath());
-            string tail = string.Join(Environment.NewLine, logHistory.Skip(Math.Max(0, logHistory.Count - 250)).Select(x => x.Text));
-            string raw = string.Join(Environment.NewLine, new[]
-            {
-                "MajorCraft Launcher v" + UpdaterService.GetCurrentVersionString(),
-                "Signed: " + (sig.IsValid ? ("Valid (" + sig.SignerDisplayName + ")") : "NotSigned"),
-                "OS: " + Environment.OSVersion + " (64-bit=" + Environment.Is64BitProcess + ", Mica=" + nativeWindow.IsMicaActive + ")",
-                "GPU: " + primaryGpu.Name + " (" + primaryGpu.DedicatedVramMb + " MB VRAM, discrete=" + primaryGpu.IsDiscrete + ", preset=" + config.Preferences.GraphicsPreset + ")",
-                "Total RAM MB: " + LauncherConfig.GetTotalPhysicalMemoryMb() + ", Allocated MB: " + config.GetEffectiveRamMb(),
-                "Profile: " + (currentProfile?.Id ?? "none") + " (pack " + (currentProfile?.PackVersion ?? "?") + ")",
-                "Minecraft: " + (currentProfile?.Minecraft ?? "?") + " / " + (currentProfile?.Loader ?? "?"),
-                "Account logged in: " + (currentAccount != null) + " (saved=" + savedAccounts.Count + ")",
-                lastCrashDiagnosis != null ? ("Crash Diagnosis: " + lastCrashDiagnosis.Title + " | " + lastCrashDiagnosis.Advice) : "Crash Diagnosis: none",
-                "--- Last Console Lines ---",
-                tail
-            });
-            return CrashAnalyzer.SanitizeText(raw);
         }
 
         // ==================== HELPERS ====================

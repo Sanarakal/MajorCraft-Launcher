@@ -27,8 +27,41 @@ namespace MajorCraftLauncher.Core
             else if (java == null || java.IsHotSpot)
             {
                 gc.Add("-XX:+UseG1GC");
+                gc.Add("-XX:MaxGCPauseMillis=30");
+                gc.Add("-XX:G1NewSizePercent=20");
+                gc.Add("-XX:G1ReservePercent=20");
             }
             return gc;
+        }
+
+        public static List<string> ParseCustomJvmArgs(string raw)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrWhiteSpace(raw)) return result;
+            var current = new StringBuilder();
+            bool inQuotes = false;
+            foreach (char c in raw)
+            {
+                if (c == '"')
+                {
+                    inQuotes = !inQuotes;
+                    continue;
+                }
+                if (char.IsWhiteSpace(c) && !inQuotes)
+                {
+                    if (current.Length > 0)
+                    {
+                        result.Add(current.ToString());
+                        current.Clear();
+                    }
+                }
+                else
+                {
+                    current.Append(c);
+                }
+            }
+            if (current.Length > 0) result.Add(current.ToString());
+            return result;
         }
 
         public Process StartMinecraft(
@@ -91,6 +124,13 @@ namespace MajorCraftLauncher.Core
             {
                 if (!args.Contains(extra))
                     args.Add(extra);
+            }
+
+            // User-configured custom JVM flags (advanced settings)
+            foreach (string custom in ParseCustomJvmArgs(config.Preferences?.CustomJvmArgs))
+            {
+                if (!args.Contains(custom))
+                    args.Add(custom);
             }
 
             // Classpath

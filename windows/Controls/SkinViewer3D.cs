@@ -46,6 +46,9 @@ namespace MajorCraftLauncher.Controls
         private double animPhase;
         private double lastElapsedSec;
         private bool animating;
+        private bool externallyPaused;
+        private string currentPose = "walk"; // walk | idle | back
+        private Window hostWindow;
 
         public SkinViewer3D()
         {
@@ -135,21 +138,19 @@ namespace MajorCraftLauncher.Controls
 
             Loaded += (s, e) =>
             {
+                AttachHostWindow();
                 UpdateCameraFraming();
-                StartAnimation();
+                RefreshAnimationState();
             };
-            Unloaded += (s, e) => StopAnimation();
+            Unloaded += (s, e) =>
+            {
+                DetachHostWindow();
+                StopAnimation();
+            };
             IsVisibleChanged += (s, e) =>
             {
-                if (IsVisible)
-                {
-                    UpdateCameraFraming();
-                    StartAnimation();
-                }
-                else
-                {
-                    StopAnimation();
-                }
+                if (IsVisible) UpdateCameraFraming();
+                RefreshAnimationState();
             };
 
             SetSkin(null, "classic", null);
@@ -195,6 +196,59 @@ namespace MajorCraftLauncher.Controls
             RebuildModel(skin, slim, cape);
         }
 
+        private void AttachHostWindow()
+        {
+            var win = Window.GetWindow(this);
+            if (ReferenceEquals(win, hostWindow)) return;
+            DetachHostWindow();
+            hostWindow = win;
+            if (hostWindow != null) hostWindow.StateChanged += HostWindow_StateChanged;
+        }
+
+        private void DetachHostWindow()
+        {
+            if (hostWindow != null)
+            {
+                hostWindow.StateChanged -= HostWindow_StateChanged;
+                hostWindow = null;
+            }
+        }
+
+        private void HostWindow_StateChanged(object sender, EventArgs e) => RefreshAnimationState();
+
+        public string CurrentPose => currentPose;
+
+        public void SetPose(string pose)
+        {
+            string norm = string.Equals(pose, "idle", StringComparison.OrdinalIgnoreCase)
+                ? "idle"
+                : (string.Equals(pose, "back", StringComparison.OrdinalIgnoreCase) ? "back" : "walk");
+            currentPose = norm;
+            if (norm == "back")
+            {
+                targetYaw = 158;
+                targetPitch = 6;
+            }
+            else
+            {
+                targetYaw = -22;
+                targetPitch = 6;
+            }
+        }
+
+        public void SetExternalPause(bool paused)
+        {
+            externallyPaused = paused;
+            RefreshAnimationState();
+        }
+
+        private void RefreshAnimationState()
+        {
+            bool shouldRun = !externallyPaused && IsLoaded && IsVisible && (hostWindow == null || hostWindow.WindowState != WindowState.Minimized);
+            if (shouldRun) StartAnimation();
+            else StopAnimation();
+        }
+
         private void StartAnimation()
         {
             if (animating) return;
@@ -214,16 +268,20 @@ namespace MajorCraftLauncher.Controls
 
         private void OnRenderFrame(object sender, EventArgs e)
         {
-            if (!IsVisible) return;
+            if (!IsVisible || (hostWindow != null && hostWindow.WindowState == WindowState.Minimized))
+            {
+                StopAnimation();
+                return;
+            }
             double now = frameClock.Elapsed.TotalSeconds;
             double dt = Math.Max(0.001, Math.Min(0.05, now - lastElapsedSec));
             lastElapsedSec = now;
 
             // Framerate-independent animation (identical smoothness on 60Hz, 144Hz, 240Hz)
-            animPhase += dt * 1.75;
+            animPhase += dt * (currentPose == "walk" ? 2.6 : 1.4);
             double lerp = 1.0 - Math.Exp(-dt * 9.5);
 
-            if (!isDragging)
+            if (!isDragging && currentPose == "walk")
             {
                 targetYaw += dt * 9.0;
             }
@@ -232,14 +290,27 @@ namespace MajorCraftLauncher.Controls
 
             yawRotation.Angle = currentYaw;
             pitchRotation.Angle = currentPitch;
-            bobTransform.OffsetY = Math.Sin(animPhase) * 0.28;
-            double limb = Math.Sin(animPhase * 0.9) * 5.2;
-            leftArmSwing.Angle = limb;
-            rightArmSwing.Angle = -limb;
-            leftLegSwing.Angle = -limb * 0.55;
-            rightLegSwing.Angle = limb * 0.55;
-            headTurn.Angle = Math.Sin(animPhase * 0.55) * 5.5;
-            capeTilt.Angle = 11.0 + Math.Sin(animPhase * 1.35) * 3.5;
+            if (currentPose == "idle" || currentPose == "back")
+            {
+                bobTransform.OffsetY = Math.Sin(animPhase) * 0.14;
+                leftArmSwing.Angle = Math.Sin(animPhase * 0.7) * 1.6;
+                rightArmSwing.Angle = -Math.Sin(animPhase * 0.7) * 1.6;
+                leftLegSwing.Angle = 0;
+                rightLegSwing.Angle = 0;
+                headTurn.Angle = currentPose == "back" ? 0 : Math.Sin(animPhase * 0.5) * 3.0;
+                capeTilt.Angle = 10.0 + Math.Sin(animPhase * 1.1) * 2.5;
+            }
+            else
+            {
+                bobTransform.OffsetY = Math.Sin(animPhase) * 0.28;
+                double limb = Math.Sin(animPhase * 0.9) * 16.0;
+                leftArmSwing.Angle = limb;
+                rightArmSwing.Angle = -limb;
+                leftLegSwing.Angle = -limb * 0.65;
+                rightLegSwing.Angle = limb * 0.65;
+                headTurn.Angle = Math.Sin(animPhase * 0.55) * 5.5;
+                capeTilt.Angle = 13.5 + Math.Sin(animPhase * 1.35) * 4.5;
+            }
         }
 
         private void RebuildModel(BitmapSource skin, bool slim, BitmapSource cape)
@@ -248,71 +319,119 @@ namespace MajorCraftLauncher.Controls
             bool modern64 = skin.PixelHeight >= skin.PixelWidth;
             int s = Math.Max(1, skin.PixelWidth / 64);
 
+            // Build ONE crisp atlas material for the entire character (down from 72 separate textures/materials!)
+            var skinMaterial = CreateAtlasMaterial(skin, factor: 4);
+            byte[] skinPixels = ExtractBgraPixels(skin);
+
             // Coordinates: feet at Y = -14, head top at Y = +18 (centered around Y = +2)
             double armW = slim ? 3.0 : 4.0;
             double armCenterX = 4.0 + armW / 2.0;
 
             // HEAD (8x8x8) + HAT OVERLAY (8.75x8.75x8.75)
             var headGroup = new Model3DGroup { Transform = new RotateTransform3D(headTurn, 0, 10, 0) };
-            AddTexturedBox(headGroup, skin, s, 0, 14, 0, 8, 8, 8, 0, 0, 8, 8, 8, false);
-            AddTexturedBox(headGroup, skin, s, 0, 14, 0, 8.75, 8.75, 8.75, 32, 0, 8, 8, 8, true);
+            AddPartBox(headGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, 0, 14, 0, 8, 8, 8, 0, 0, 8, 8, 8, false);
+            AddPartBox(headGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, 0, 14, 0, 8.75, 8.75, 8.75, 32, 0, 8, 8, 8, true);
             characterGroup.Children.Add(headGroup);
 
             // TORSO (8x12x4) + JACKET OVERLAY
-            AddTexturedBox(characterGroup, skin, s, 0, 4, 0, 8, 12, 4, 16, 16, 8, 12, 4, false);
+            AddPartBox(characterGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, 0, 4, 0, 8, 12, 4, 16, 16, 8, 12, 4, false);
             if (modern64)
-                AddTexturedBox(characterGroup, skin, s, 0, 4, 0, 8.5, 12.5, 4.5, 16, 32, 8, 12, 4, true);
+                AddPartBox(characterGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, 0, 4, 0, 8.5, 12.5, 4.5, 16, 32, 8, 12, 4, true);
 
             // RIGHT ARM (viewer's left, X = -armCenterX)
             var rArmGroup = new Model3DGroup { Transform = new RotateTransform3D(rightArmSwing, -armCenterX, 9.5, 0) };
-            AddTexturedBox(rArmGroup, skin, s, -armCenterX, 4, 0, armW, 12, 4, 40, 16, (int)armW, 12, 4, false);
+            AddPartBox(rArmGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, -armCenterX, 4, 0, armW, 12, 4, 40, 16, (int)armW, 12, 4, false);
             if (modern64)
-                AddTexturedBox(rArmGroup, skin, s, -armCenterX, 4, 0, armW + 0.45, 12.45, 4.45, 40, 32, (int)armW, 12, 4, true);
+                AddPartBox(rArmGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, -armCenterX, 4, 0, armW + 0.45, 12.45, 4.45, 40, 32, (int)armW, 12, 4, true);
             characterGroup.Children.Add(rArmGroup);
 
             // LEFT ARM (viewer's right, X = +armCenterX)
             var lArmGroup = new Model3DGroup { Transform = new RotateTransform3D(leftArmSwing, armCenterX, 9.5, 0) };
             int lArmU = modern64 ? 32 : 40;
             int lArmV = modern64 ? 48 : 16;
-            AddTexturedBox(lArmGroup, skin, s, armCenterX, 4, 0, armW, 12, 4, lArmU, lArmV, (int)armW, 12, 4, false);
+            AddPartBox(lArmGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, armCenterX, 4, 0, armW, 12, 4, lArmU, lArmV, (int)armW, 12, 4, false);
             if (modern64)
-                AddTexturedBox(lArmGroup, skin, s, armCenterX, 4, 0, armW + 0.45, 12.45, 4.45, 48, 48, (int)armW, 12, 4, true);
+                AddPartBox(lArmGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, armCenterX, 4, 0, armW + 0.45, 12.45, 4.45, 48, 48, (int)armW, 12, 4, true);
             characterGroup.Children.Add(lArmGroup);
 
             // RIGHT LEG (X = -2)
             var rLegGroup = new Model3DGroup { Transform = new RotateTransform3D(rightLegSwing, -2, -2, 0) };
-            AddTexturedBox(rLegGroup, skin, s, -2, -8, 0, 4, 12, 4, 0, 16, 4, 12, 4, false);
+            AddPartBox(rLegGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, -2, -8, 0, 4, 12, 4, 0, 16, 4, 12, 4, false);
             if (modern64)
-                AddTexturedBox(rLegGroup, skin, s, -2, -8, 0, 4.4, 12.4, 4.4, 0, 32, 4, 12, 4, true);
+                AddPartBox(rLegGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, -2, -8, 0, 4.4, 12.4, 4.4, 0, 32, 4, 12, 4, true);
             characterGroup.Children.Add(rLegGroup);
 
             // LEFT LEG (X = +2)
             var lLegGroup = new Model3DGroup { Transform = new RotateTransform3D(leftLegSwing, 2, -2, 0) };
             int lLegU = modern64 ? 16 : 0;
             int lLegV = modern64 ? 48 : 16;
-            AddTexturedBox(lLegGroup, skin, s, 2, -8, 0, 4, 12, 4, lLegU, lLegV, 4, 12, 4, false);
+            AddPartBox(lLegGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, 2, -8, 0, 4, 12, 4, lLegU, lLegV, 4, 12, 4, false);
             if (modern64)
-                AddTexturedBox(lLegGroup, skin, s, 2, -8, 0, 4.4, 12.4, 4.4, 0, 48, 4, 12, 4, true);
+                AddPartBox(lLegGroup, skinMaterial, skin.PixelWidth, skin.PixelHeight, skinPixels, s, 2, -8, 0, 4.4, 12.4, 4.4, 0, 48, 4, 12, 4, true);
             characterGroup.Children.Add(lLegGroup);
 
-            // OPTIONAL 3D CAPE (64x32 Minecraft cape sheet, hung flush behind torso at Z = -2.65)
+            // OPTIONAL 3D CAPE (64x32 Minecraft cape sheet, single shared atlas material)
             if (cape != null && cape.PixelWidth >= 64 && cape.PixelHeight >= 32)
             {
                 int cs = Math.Max(1, cape.PixelWidth / 64);
+                var capeMaterial = CreateAtlasMaterial(cape, factor: 4);
                 var capeGroup = new Model3DGroup();
                 var capeTx = new Transform3DGroup();
-                // Rotate 180deg around Y so emblem (Front UV 1..11, 1..17) faces outward (-Z), then tilt outward (+X rotation moves -Y toward -Z)
                 capeTx.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 1, 0), 180), 0, 9.8, -2.75));
                 capeTx.Children.Add(new RotateTransform3D(capeTilt, 0, 9.8, -2.75));
                 capeGroup.Transform = capeTx;
-                AddTexturedBox(capeGroup, cape, cs, 0, 1.8, -2.75, 10, 16, 1, 0, 0, 10, 16, 1, false);
+                AddPartBox(capeGroup, capeMaterial, cape.PixelWidth, cape.PixelHeight, null, cs, 0, 1.8, -2.75, 10, 16, 1, 0, 0, 10, 16, 1, false);
                 characterGroup.Children.Add(capeGroup);
             }
         }
 
-        private static void AddTexturedBox(
+        private static DiffuseMaterial CreateAtlasMaterial(BitmapSource sheet, int factor)
+        {
+            BitmapSource crisp = UpscaleNearest(sheet, factor);
+            var brush = new ImageBrush(crisp)
+            {
+                Stretch = Stretch.Fill,
+                TileMode = TileMode.None,
+                ViewportUnits = BrushMappingMode.Absolute,
+                Viewport = new Rect(0, 0, 1, 1)
+            };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.NearestNeighbor);
+            brush.Freeze();
+            var mat = new DiffuseMaterial(brush);
+            mat.Freeze();
+            return mat;
+        }
+
+        private static byte[] ExtractBgraPixels(BitmapSource bmp)
+        {
+            int stride = bmp.PixelWidth * 4;
+            byte[] pixels = new byte[stride * bmp.PixelHeight];
+            var conv = bmp.Format == PixelFormats.Bgra32 ? bmp : new FormatConvertedBitmap(bmp, PixelFormats.Bgra32, null, 0);
+            conv.CopyPixels(pixels, stride, 0);
+            return pixels;
+        }
+
+        private static bool IsRegionFullyTransparent(byte[] pixels, int texW, int texH, int px, int py, int pw, int ph)
+        {
+            if (pixels == null) return false;
+            int maxY = Math.Min(texH, py + ph);
+            int maxX = Math.Min(texW, px + pw);
+            for (int y = py; y < maxY; y++)
+            {
+                int row = y * texW * 4;
+                for (int x = px; x < maxX; x++)
+                {
+                    if (pixels[row + x * 4 + 3] > 10) return false;
+                }
+            }
+            return true;
+        }
+
+        private static void AddPartBox(
             Model3DGroup target,
-            BitmapSource skin,
+            DiffuseMaterial material,
+            int texW, int texH,
+            byte[] bgraPixels,
             int scale,
             double cx, double cy, double cz,
             double w, double h, double d,
@@ -320,53 +439,57 @@ namespace MajorCraftLauncher.Controls
             bool isOverlay)
         {
             double hw = w / 2.0, hh = h / 2.0, hd = d / 2.0;
+            var mesh = new MeshGeometry3D();
 
             // Front (+Z)
-            AddFace(target, skin, scale, u + td, v + td, tw, th, isOverlay,
+            AppendFace(mesh, texW, texH, bgraPixels, scale, u + td, v + td, tw, th, isOverlay,
                 new Point3D(cx - hw, cy + hh, cz + hd),
                 new Point3D(cx + hw, cy + hh, cz + hd),
                 new Point3D(cx + hw, cy - hh, cz + hd),
                 new Point3D(cx - hw, cy - hh, cz + hd));
-
             // Back (-Z)
-            AddFace(target, skin, scale, u + td + tw + td, v + td, tw, th, isOverlay,
+            AppendFace(mesh, texW, texH, bgraPixels, scale, u + td + tw + td, v + td, tw, th, isOverlay,
                 new Point3D(cx + hw, cy + hh, cz - hd),
                 new Point3D(cx - hw, cy + hh, cz - hd),
                 new Point3D(cx - hw, cy - hh, cz - hd),
                 new Point3D(cx + hw, cy - hh, cz - hd));
-
-            // Right (-X, character's right side)
-            AddFace(target, skin, scale, u, v + td, td, th, isOverlay,
+            // Right (-X)
+            AppendFace(mesh, texW, texH, bgraPixels, scale, u, v + td, td, th, isOverlay,
                 new Point3D(cx - hw, cy + hh, cz - hd),
                 new Point3D(cx - hw, cy + hh, cz + hd),
                 new Point3D(cx - hw, cy - hh, cz + hd),
                 new Point3D(cx - hw, cy - hh, cz - hd));
-
-            // Left (+X, character's left side)
-            AddFace(target, skin, scale, u + td + tw, v + td, td, th, isOverlay,
+            // Left (+X)
+            AppendFace(mesh, texW, texH, bgraPixels, scale, u + td + tw, v + td, td, th, isOverlay,
                 new Point3D(cx + hw, cy + hh, cz + hd),
                 new Point3D(cx + hw, cy + hh, cz - hd),
                 new Point3D(cx + hw, cy - hh, cz - hd),
                 new Point3D(cx + hw, cy - hh, cz + hd));
-
             // Top (+Y)
-            AddFace(target, skin, scale, u + td, v, tw, td, isOverlay,
+            AppendFace(mesh, texW, texH, bgraPixels, scale, u + td, v, tw, td, isOverlay,
                 new Point3D(cx - hw, cy + hh, cz - hd),
                 new Point3D(cx + hw, cy + hh, cz - hd),
                 new Point3D(cx + hw, cy + hh, cz + hd),
                 new Point3D(cx - hw, cy + hh, cz + hd));
-
             // Bottom (-Y)
-            AddFace(target, skin, scale, u + td + tw, v, tw, td, isOverlay,
+            AppendFace(mesh, texW, texH, bgraPixels, scale, u + td + tw, v, tw, td, isOverlay,
                 new Point3D(cx - hw, cy - hh, cz + hd),
                 new Point3D(cx + hw, cy - hh, cz + hd),
                 new Point3D(cx + hw, cy - hh, cz - hd),
                 new Point3D(cx - hw, cy - hh, cz - hd));
+
+            if (mesh.Positions.Count == 0) return;
+            mesh.Freeze();
+            var geo = new GeometryModel3D(mesh, material);
+            if (isOverlay) geo.BackMaterial = material;
+            geo.Freeze();
+            target.Children.Add(geo);
         }
 
-        private static void AddFace(
-            Model3DGroup target,
-            BitmapSource skin,
+        private static void AppendFace(
+            MeshGeometry3D mesh,
+            int texW, int texH,
+            byte[] bgraPixels,
             int scale,
             int u, int v, int tw, int th,
             bool isOverlay,
@@ -376,56 +499,33 @@ namespace MajorCraftLauncher.Controls
             int py = v * scale;
             int pw = tw * scale;
             int ph = th * scale;
-            if (px < 0 || py < 0 || px + pw > skin.PixelWidth || py + ph > skin.PixelHeight)
-                return;
+            if (px < 0 || py < 0 || px + pw > texW || py + ph > texH) return;
+            if (isOverlay && IsRegionFullyTransparent(bgraPixels, texW, texH, px, py, pw, ph)) return;
 
-            var cropped = new CroppedBitmap(skin, new Int32Rect(px, py, pw, ph));
-            if (isOverlay && IsFullyTransparent(cropped))
-                return;
+            double epsU = 0.015 / texW;
+            double epsV = 0.015 / texH;
+            double u0 = (double)px / texW + epsU;
+            double v0 = (double)py / texH + epsV;
+            double u1 = (double)(px + pw) / texW - epsU;
+            double v1 = (double)(py + ph) / texH - epsV;
 
-            BitmapSource crisp = UpscaleNearest(cropped, 8);
-            var brush = new ImageBrush(crisp)
-            {
-                Stretch = Stretch.Fill,
-                TileMode = TileMode.None,
-                ViewportUnits = BrushMappingMode.RelativeToBoundingBox
-            };
-            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.NearestNeighbor);
-            brush.Freeze();
+            int baseIdx = mesh.Positions.Count;
+            mesh.Positions.Add(tl);
+            mesh.Positions.Add(bl);
+            mesh.Positions.Add(br);
+            mesh.Positions.Add(tr);
 
-            var mesh = new MeshGeometry3D
-            {
-                Positions = new Point3DCollection { tl, bl, br, tr },
-                TextureCoordinates = new PointCollection
-                {
-                    new System.Windows.Point(0, 0),
-                    new System.Windows.Point(0, 1),
-                    new System.Windows.Point(1, 1),
-                    new System.Windows.Point(1, 0)
-                },
-                TriangleIndices = new Int32Collection { 0, 1, 2, 0, 2, 3 }
-            };
-            mesh.Freeze();
+            mesh.TextureCoordinates.Add(new System.Windows.Point(u0, v0));
+            mesh.TextureCoordinates.Add(new System.Windows.Point(u0, v1));
+            mesh.TextureCoordinates.Add(new System.Windows.Point(u1, v1));
+            mesh.TextureCoordinates.Add(new System.Windows.Point(u1, v0));
 
-            var mat = new DiffuseMaterial(brush);
-            mat.Freeze();
-
-            var geo = new GeometryModel3D(mesh, mat);
-            if (isOverlay) geo.BackMaterial = mat;
-            target.Children.Add(geo);
-        }
-
-        private static bool IsFullyTransparent(BitmapSource bmp)
-        {
-            int stride = bmp.PixelWidth * 4;
-            byte[] pixels = new byte[stride * bmp.PixelHeight];
-            var conv = bmp.Format == PixelFormats.Bgra32 ? bmp : new FormatConvertedBitmap(bmp, PixelFormats.Bgra32, null, 0);
-            conv.CopyPixels(pixels, stride, 0);
-            for (int i = 3; i < pixels.Length; i += 4)
-            {
-                if (pixels[i] > 10) return false;
-            }
-            return true;
+            mesh.TriangleIndices.Add(baseIdx);
+            mesh.TriangleIndices.Add(baseIdx + 1);
+            mesh.TriangleIndices.Add(baseIdx + 2);
+            mesh.TriangleIndices.Add(baseIdx);
+            mesh.TriangleIndices.Add(baseIdx + 2);
+            mesh.TriangleIndices.Add(baseIdx + 3);
         }
 
         private static BitmapSource UpscaleNearest(BitmapSource src, int factor)
