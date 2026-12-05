@@ -116,12 +116,14 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
-          if (-not $iscc) {
+          $isccPath = $null
+          $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if ($cmd) { $isccPath = $cmd.Source }
+          if (-not $isccPath) {
             $cand = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-            if (Test-Path -LiteralPath $cand) { $iscc = Get-Item -LiteralPath $cand }
+            if (Test-Path -LiteralPath $cand) { $isccPath = $cand }
           }
-          if (-not $iscc) {
+          if (-not $isccPath) {
             'has_installer=false' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             return
           }
@@ -135,7 +137,8 @@ jobs:
           $innoOut = Join-Path (Get-Location).Path 'inno-unsigned'
           New-Item -ItemType Directory -Force -Path $innoOut | Out-Null
           $iss = (Resolve-Path -LiteralPath 'windows\installer\MajorCraft.iss').Path
-          & $iscc.FullName "/DAppVersion=$ver" "/DSignedExe=$exePath" "/DConfigDir=$cfgDir" "/DOutputDir=$innoOut" $iss
+          Write-Host "Running Inno Setup: $isccPath"
+          & $isccPath "/DAppVersion=$ver" "/DSignedExe=$exePath" "/DConfigDir=$cfgDir" "/DOutputDir=$innoOut" $iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           'has_installer=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 

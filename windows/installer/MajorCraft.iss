@@ -1,4 +1,4 @@
-; MajorCraft Windows Launcher — Per-User Inno Setup Installer (No UAC required)
+﻿; MajorCraft Windows Launcher — Per-User Inno Setup Installer (No UAC required)
 ; Compiles cleanly on local Windows or GitHub Actions (windows-latest with preinstalled ISCC).
 ; Usage:
 ;   iscc /DAppVersion=2.2.0 /DSignedExe="path\to\MajorCraft.exe" /DConfigDir="path\to\config" /DOutputDir="path\to\out" MajorCraft.iss
@@ -58,8 +58,8 @@ Name: "protocol"; Description: "Включить запуск в 1 клик с �
 
 [Files]
 Source: "{#SignedExe}"; DestDir: "{app}"; DestName: "MajorCraft.exe"; Flags: ignoreversion
-Source: "{#ConfigDir}\launcher.json"; DestDir: "{app}"; Flags: ignoreversion; Check: FileExists(ExpandConstant('{#ConfigDir}\launcher.json'))
-Source: "{#ConfigDir}\catalog.json"; DestDir: "{app}"; Flags: ignoreversion; Check: FileExists(ExpandConstant('{#ConfigDir}\catalog.json'))
+Source: "{#ConfigDir}\launcher.json"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#ConfigDir}\catalog.json"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{autoprograms}\МайорКрафт\МайорКрафт"; Filename: "{app}\MajorCraft.exe"; WorkingDir: "{app}"; Comment: "Лаунчер МайорКрафт — Minecraft 1.21.1 Fabric"
