@@ -182,6 +182,55 @@ namespace MajorCraftLauncher
                 if (resources.Any(r => r.IndexOf("authlib-injector", StringComparison.OrdinalIgnoreCase) >= 0))
                     return 28;
 
+                // 29: Ensure voice_chat_group does not collide with Squad HQ key (J) and migrates old options.txt to U
+                string optsNewDir = Path.Combine(tempDir, "opts-new");
+                Directory.CreateDirectory(optsNewDir);
+                MinecraftInstaller.EnsureDefaultOptions(optsNewDir);
+                string newOptsText = File.ReadAllText(Path.Combine(optsNewDir, "options.txt"), LauncherConfig.Utf8NoBom);
+                if (!newOptsText.Contains("key_key.voice_chat_group:key.keyboard.u") || newOptsText.Contains("key_key.voice_chat_group:key.keyboard.j"))
+                    return 29;
+                string optsMigDir = Path.Combine(tempDir, "opts-mig");
+                Directory.CreateDirectory(optsMigDir);
+                File.WriteAllText(Path.Combine(optsMigDir, "options.txt"), "lang:ru_ru\nkey_key.voice_chat_group:key.keyboard.j\n", LauncherConfig.Utf8NoBom);
+                MinecraftInstaller.EnsureDefaultOptions(optsMigDir);
+                string migOptsText = File.ReadAllText(Path.Combine(optsMigDir, "options.txt"), LauncherConfig.Utf8NoBom);
+                if (!migOptsText.Contains("key_key.voice_chat_group:key.keyboard.u") || migOptsText.Contains("key_key.voice_chat_group:key.keyboard.j"))
+                    return 29;
+
+                // 30: Fast ModVerifyCache hit, persistence, and invalidation on file change
+                string vcFile = Path.Combine(tempDir, "dummy-mod.jar");
+                string vcJson = Path.Combine(tempDir, ".verify-cache.json");
+                File.WriteAllText(vcFile, "mod-v1", LauncherConfig.Utf8NoBom);
+                var vc = new MinecraftInstaller.ModVerifyCache();
+                vc.Record("mods/dummy-mod.jar", vcFile, "hash512_v1", "hash1_v1");
+                vc.Save(vcJson);
+                var vcReloaded = MinecraftInstaller.ModVerifyCache.Load(vcJson);
+                if (!vcReloaded.IsMatch("mods/dummy-mod.jar", vcFile, "hash512_v1", "hash1_v1")) return 30;
+                if (vcReloaded.IsMatch("mods/dummy-mod.jar", vcFile, "hash512_v2", "hash1_v2")) return 30;
+                File.WriteAllText(vcFile, "mod-v1-modified", LauncherConfig.Utf8NoBom);
+                if (vcReloaded.IsMatch("mods/dummy-mod.jar", vcFile, "hash512_v1", "hash1_v1")) return 30;
+
+                // 31: Smart Sticky Mirror URL ordering
+                var stickyOff = MinecraftInstaller.OrderUrlsWithStickyMirror(modUrls, false, "https://world404.ru");
+                var stickyOn = MinecraftInstaller.OrderUrlsWithStickyMirror(modUrls, true, "https://world404.ru");
+                if (!stickyOff[0].StartsWith("https://cdn.modrinth.com")) return 31;
+                if (!stickyOn[0].StartsWith("https://world404.ru/downloads/mods/")) return 31;
+
+                // 32: Enhanced G1GC flags & custom JVM arg parser
+                var g1Args = GameLauncher.BuildGcArgs(j21, false);
+                if (!g1Args.Contains("-XX:+UseG1GC") || !g1Args.Contains("-XX:MaxGCPauseMillis=30")) return 32;
+                var customJvm = GameLauncher.ParseCustomJvmArgs("-XX:+AlwaysPreTouch \"-Dfoo=bar baz\" -Dtest=1");
+                if (customJvm.Count != 3 || customJvm[1] != "-Dfoo=bar baz") return 32;
+
+                // 33: RU / EN localization dictionary
+                if (LocalizationService.T("ru", "NavHome") != "Главная" || LocalizationService.T("en", "NavHome") != "Home") return 33;
+                if (LocalizationService.NormalizeLang("EN") != "en" || LocalizationService.NormalizeLang("unknown") != "ru") return 33;
+
+                // 34: Sanitized GitHub Bug Report URL builder
+                string bugUrl = MajorCraftLauncher.MainWindow.BuildBugReportUrl("2.3.0", "RTX 4060", 16384, "Crash at C:\\Users\\SecretUser\\log --accessToken tok123");
+                if (!bugUrl.StartsWith("https://github.com/Sanarakal/MajorCraft-Launcher/issues/new?") || bugUrl.Contains("SecretUser") || bugUrl.Contains("tok123"))
+                    return 34;
+
                 return 0;
             }
             catch

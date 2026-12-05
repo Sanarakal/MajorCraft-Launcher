@@ -292,11 +292,11 @@ namespace MajorCraftLauncher.Core
                         AuthlibInjectorUrl = "https://world404.ru/api/authlib-injector",
                         AccountUrl = "https://world404.ru/cabinet",
                         GuestAccess = false,
-                        PackVersion = "0.2.5",
-                        PackUrl = "/downloads/Hitech-0.2.5.mrpack",
-                        PackSha256 = "36526792de3997239d947aefe6f705cf50b17f161a1858251a44e92ca35f9354",
+                        PackVersion = "0.3.2",
+                        PackUrl = "/downloads/Hitech-0.3.2.mrpack",
+                        PackSha256 = "f452da0bdadb7e2de224cadb33c6a50956dd313cd4fc3fb67f2cb5ae7c1527ed",
                         InstanceId = "VoxelGate · Лёгкий HiTech",
-                        Description = "Индустриальное выживание на Fabric 1.21.1 с Tech Reborn, голосовым чатом (Caps Lock / V), картой Xaero, 1-клик приватами (M), ModernFix, Sodium + Extra, шейдерами Iris и Chat Heads.",
+                        Description = "HiTech 0.3.2 на Fabric 1.21.1: Штаб Отряда на клавишу J, 100% Dark Glass 3.0 UI, Tech Reborn, Refined Storage 2, ящики, рюкзаки, Waystones, BadOptimizations, MoreCulling и шейдеры Iris.",
                         Mods = new[]
                         {
                             new ModInfo { Name = "Tech Reborn", Version = "5.11.19", Category = "Контент", Summary = "Индустриальные механизмы, энергия и реакторы", Url = "https://modrinth.com/mod/techreborn/version/CNwZZ4FD" },

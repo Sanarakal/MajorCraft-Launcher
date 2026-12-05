@@ -14,7 +14,7 @@ An ultra-lightweight (~1 MB, zero external runtime DLLs), open-source native **C
   <img src="docs/screenshots/launcher-home.png" alt="MajorCraft Launcher v2.2.0 — Dark Glass Fluent 2.0 Home & 3D Skin Viewer" width="100%" />
 </p>
 
-| Modpack Browser (`26` modules + search) | Performance, DXGI GPU & Diagnostics |
+| Modpack Browser (`70` modules + search) | Performance, DXGI GPU & Diagnostics |
 | :---: | :---: |
 | ![Mods View](docs/screenshots/launcher-mods.png) | ![Settings View](docs/screenshots/launcher-settings.png) |
 
@@ -31,7 +31,7 @@ An ultra-lightweight (~1 MB, zero external runtime DLLs), open-source native **C
 ## Security & Reproducible Builds
 
 - **Zero Embedded Closed-Source Binaries:** `MajorCraft.exe` is compiled 100% from open-source C#/WPF code in `windows/`. All external runtimes/mods are fetched on demand and verified cryptographically.
-- **Deterministic GitHub Actions Releases:** Official binaries and `SHA256SUMS.txt` are built exclusively on GitHub-hosted `windows-latest` runners with `/p:Deterministic=true` and verified by the built-in `MajorCraft.exe --self-test` suite (`18` automated checks).
+- **Deterministic GitHub Actions Releases:** Official binaries and `SHA256SUMS.txt` are built exclusively on GitHub-hosted `windows-latest` runners with `/p:Deterministic=true` and verified by the built-in `MajorCraft.exe --self-test` suite (`34` automated checks).
 - **Local Secret Protection:** Session tokens are encrypted with Windows DPAPI (`CurrentUser`), Zip Slip path traversal is blocked canonically, and diagnostic exports automatically redact tokens and user profile paths.
 - See [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), and [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for full details.
 
@@ -40,7 +40,7 @@ An ultra-lightweight (~1 MB, zero external runtime DLLs), open-source native **C
 Download `MajorCraft-Setup-<version>.exe` (recommended per-user installer) or portable `MajorCraft-<version>.exe` from **[GitHub Releases](https://github.com/Sanarakal/MajorCraft-Launcher/releases/latest)** or **[world404.ru/start](https://world404.ru/start)**, then verify its hash against `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\MajorCraft-Setup-2.2.0.exe -Algorithm SHA256
+Get-FileHash .\MajorCraft-Setup-2.3.0.exe -Algorithm SHA256
 ```
 
 ## Build from Source
@@ -48,7 +48,7 @@ Get-FileHash .\MajorCraft-Setup-2.2.0.exe -Algorithm SHA256
 Requires Windows 10/11 (x64) and MSBuild (Visual Studio 2022 or Build Tools with `.NET Framework 4.7.1 / 4.8 Targeting Pack`):
 
 ```powershell
-# Build deterministic MajorCraft.exe and run 18 built-in self-tests
+# Build deterministic MajorCraft.exe and run 34 built-in self-tests
 powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\Build-WindowsLauncher.ps1 -SkipPackage
 
 # Build full release artifacts (MajorCraft-<ver>.exe, MajorCraft-Windows.zip, SHA256SUMS.txt)
@@ -74,7 +74,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md) for deve
 ### Скачивание и сборка
 
 - Готовые сборки (`MajorCraft-Setup-<ver>.exe`, `MajorCraft-<ver>.exe`, `SHA256SUMS.txt`): **[GitHub Releases](https://github.com/Sanarakal/MajorCraft-Launcher/releases/latest)** и **[world404.ru/start](https://world404.ru/start)**.
-- Сборка из исходников и прогон `18` встроенных автотестов:
+- Сборка из исходников и прогон `34` встроенных автотестов:
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\Build-WindowsLauncher.ps1
   ```

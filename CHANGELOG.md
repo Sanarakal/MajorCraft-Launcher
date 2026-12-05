@@ -5,6 +5,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [2.3.0] - 2026-12-05
+
+### Added (EN)
+- **Bilingual RU / EN Interface (`LocalizationService`):** Switch seamlessly between Russian and English right inside Settings (stored in `preferences.json`).
+- **In-Launcher Skin & Cape Studio:** Upload custom PNG skins (`64×64`, `64×32`, `128×128`), toggle `Classic / Slim` arm models, equip unlocked Squad 3D capes, and control 3D mannequin poses (`Walk`, `Idle`, `Back`) directly from the Home sidebar.
+- **Media, Screenshots & World Backups Tab:** Browse latest Minecraft screenshots with 1-click clipboard copy, inspect shaderpacks/resourcepacks, and create compressed ZIP backups of singleplayer `saves/`.
+- **Custom JVM Flags & Tuned G1GC:** Added custom JVM arguments input in Settings and improved G1GC pause targets (`-XX:MaxGCPauseMillis=30`, `-XX:G1NewSizePercent=20`, `-XX:G1ReservePercent=20`).
+- **One-Click GitHub Bug Report:** Opens a pre-filled sanitized issue form (`version`, `GPU/RAM`, redacted diagnosis) without exposing tokens or local usernames.
+- **Modular View Architecture & Security CI:** Split `MainWindow` into `Views/MainWindow.{Mods,Account,Media,Console}.cs`, added Discord RPC handshake reader + portal button, paused 3D rendering while Minecraft is running, and expanded headless self-tests to `34` checks.
+
+### Изменения (RU)
+- **Переключатель языка `RU / EN`:** переключение между русским и английским интерфейсом в настройках лаунчера.
+- **Мини-кабинет скина и 3D-плащей внутри лаунчера:** загрузка PNG-скина, переключение `Classic / Slim`, выбор открытых плащей Отряда и позы 3D-манекена (`Ходьба`, `Стойка`, `Спина`) с автоматической паузой рендера во время игры.
+- **Вкладка «Медиа»:** галерея скриншотов `screenshots/` с копированием в буфер, просмотр шейдеров/ресурспаков и 1-клик ZIP-бэкап одиночных миров.
+- **Кастомные аргументы JVM, улучшенный G1GC и кнопка «Сообщить о баге»:** ручные флаги JVM, оптимизированные паузы G1GC, чтение handshake в Discord RPC и предзаполненный GitHub Issue без утечки приватных данных; автотесты `--self-test` расширены до `34`.
+
+---
+
+## [2.2.1] - 2026-12-05
+
+### Added & Fixed (EN)
+- **Instant Re-Launch (`.verify-cache.json`) & Smart Sticky Mirror:** Caches verified mod digests by `(size, mtime)` for sub-second launches and automatically sticks to the fast mirror after primary CDN timeouts.
+- **2-Atlas `SkinViewer3D`:** Reduced 78 per-face materials to 2 frozen texture atlases and paused rendering when minimized.
+- **Squad HQ (`J`) Keybinding Fix & UI Mod Filter:** Migrated `voice_chat_group` from `J` to `U` to eliminate Squad HQ collisions, added the **Interface** mod filter chip, and enabled silent catalog refresh before launch.
+
+### Изменения (RU)
+- Внедрён быстрый `.verify-cache.json`, **Smart Sticky Mirror**, 2-атласный `SkinViewer3D`, фильтр модов «Интерфейс» и исправлен конфликт клавиши `J` для «Штаба Отряда».
+
+---
+
 ## [2.2.0] - 2026-12-05
 
 ### Added (EN)

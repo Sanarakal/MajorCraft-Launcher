@@ -13,11 +13,11 @@
                          "authlibInjectorUrl":  "https://world404.ru/api/authlib-injector",
                          "accountUrl":  "https://world404.ru/cabinet",
                          "loader":  "Fabric 0.20.1",
-                         "packVersion":  "0.2.5",
-                         "packUrl":  "/downloads/Hitech-0.2.5.mrpack",
-                         "packSha256":  "36526792de3997239d947aefe6f705cf50b17f161a1858251a44e92ca35f9354",
+                         "packVersion":  "0.3.2",
+                         "packUrl":  "/downloads/Hitech-0.3.2.mrpack",
+                         "packSha256":  "f452da0bdadb7e2de224cadb33c6a50956dd313cd4fc3fb67f2cb5ae7c1527ed",
                          "instanceId":  "VoxelGate · Лёгкий HiTech",
-                         "description":  "Индустриальное выживание с Tech Reborn, картой мира, приватами в 1 клик, голосовым чатом и плавными шейдерами.",
+                         "description":  "Обновление HiTech 0.3.2 на Fabric 1.21.1: Штаб Отряда на клавишу J, Tech Reborn, цифровая сеть Refined Storage 2, ящики Extended Drawers, Lootr, Artifacts, рюкзаки, Waystones, кулинария Farmer\u0027s Delight, Доска контрактов, Полевая книга Patchouli, Emotecraft, Dark Glass 2.0 UI, HD-шрифт Inter SemiBold, оптимизация FPS и шейдеры Iris.",
                          "mods":  [
                                       {
                                           "name":  "Tech Reborn",
@@ -186,6 +186,314 @@
                                           "category":  "Карта и чат",
                                           "summary":  "Аватары скинов world404.ru рядом с никами в чате",
                                           "url":  "https://modrinth.com/mod/Wb5oqrBJ/version/5t3tM2L3"
+                                      },
+                                      {
+                                          "name":  "ShulkerBoxTooltip",
+                                          "version":  "5.1.9+1.21.1",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Визуальный просмотр содержимого шалкеров и сумок при наведении",
+                                          "url":  "https://modrinth.com/mod/2M01OLQq/version/NSrItCES"
+                                      },
+                                      {
+                                          "name":  "TooltipFix",
+                                          "version":  "1.1.1-1.20",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Автоматический перенос длинных подсказок, чтобы не уходили за экран",
+                                          "url":  "https://modrinth.com/mod/2RKFTmiB/version/B2L4LeMV"
+                                      },
+                                      {
+                                          "name":  "Better Mount HUD",
+                                          "version":  "1.2.4",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Отображение шкалы голода и опыта одновременно верхом на транспорте",
+                                          "url":  "https://modrinth.com/mod/kqJFAPU9/version/yyJushgo"
+                                      },
+                                      {
+                                          "name":  "Better Advancements",
+                                          "version":  "1.21.1-0.4.3.21",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Расширенное удобное окно достижений для «Школы» и «Отряда МайорКрафт»",
+                                          "url":  "https://modrinth.com/mod/Q2OqKxDG/version/j80BmLRo"
+                                      },
+                                      {
+                                          "name":  "Inventory Profiles Next",
+                                          "version":  "1.21.1-2.2.6",
+                                          "category":  "Интерфейс",
+                                          "summary":  "1-клик сортировка инвентаря и сундуков, быстрое складывание предметов",
+                                          "url":  "https://modrinth.com/mod/O7RBXm3n/version/h1db7jG7"
+                                      },
+                                      {
+                                          "name":  "libIPN",
+                                          "version":  "1.21.1-6.6.3",
+                                          "category":  "Утилиты",
+                                          "summary":  "Библиотека для работы Inventory Profiles Next",
+                                          "url":  "https://modrinth.com/mod/onSQdWhM/version/PSscYPRs"
+                                      },
+                                      {
+                                          "name":  "Fabric Language Kotlin",
+                                          "version":  "1.14.4+kotlin.2.5.0",
+                                          "category":  "Утилиты",
+                                          "summary":  "Среда выполнения Kotlin для современных модов Fabric",
+                                          "url":  "https://modrinth.com/mod/Ha28R6CL/version/5gm6MHc3"
+                                      },
+                                      {
+                                          "name":  "Blur+",
+                                          "version":  "6.3.1+1.21.1",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Плавное Dark Glass размытие мира за открытым инвентарём и /menu",
+                                          "url":  "https://modrinth.com/mod/NK39zBp2/version/43qbjsIi"
+                                      },
+                                      {
+                                          "name":  "MidnightLib",
+                                          "version":  "1.10.0+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Библиотека настроек для Blur+",
+                                          "url":  "https://modrinth.com/mod/codAaoxh/version/jQ0KXdpD"
+                                      },
+                                      {
+                                          "name":  "Iceberg",
+                                          "version":  "1.21.1-fabric-1.3.2",
+                                          "category":  "Утилиты",
+                                          "summary":  "Базовая графическая библиотека для рамок и карточек UI",
+                                          "url":  "https://modrinth.com/mod/5faXoLqX/version/7ITFAyW8"
+                                      },
+                                      {
+                                          "name":  "Prism",
+                                          "version":  "1.21.1-fabric-1.0.11",
+                                          "category":  "Утилиты",
+                                          "summary":  "Цветовая библиотека для Legendary Tooltips и Item Borders",
+                                          "url":  "https://modrinth.com/mod/1OE8wbN0/version/obM5d9Uv"
+                                      },
+                                      {
+                                          "name":  "Legendary Tooltips",
+                                          "version":  "1.21.1-fabric-1.5.5",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Стильные рамки редкости и премиальные карточки предметов при наведении",
+                                          "url":  "https://modrinth.com/mod/atHH8NyV/version/f4suO4vX"
+                                      },
+                                      {
+                                          "name":  "Item Borders",
+                                          "version":  "1.21-fabric-1.2.5",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Цветная подсветка рамок редких предметов прямо в слотах инвентаря",
+                                          "url":  "https://modrinth.com/mod/b1fMg6sH/version/yZWXg0WM"
+                                      },
+                                      {
+                                          "name":  "Equipment Compare",
+                                          "version":  "1.21.1-fabric-1.3.13",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Мгновенное сравнение брони и инструментов с надетой экипировкой",
+                                          "url":  "https://modrinth.com/mod/CYSUVOdj/version/43MK9mq7"
+                                      },
+                                      {
+                                          "name":  "Advancement Plaques",
+                                          "version":  "1.21.1-fabric-1.6.8",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Эффектные золотые плашки при получении достижений Школы и Отряда",
+                                          "url":  "https://modrinth.com/mod/9NM0dXub/version/g0SNjiMq"
+                                      },
+                                      {
+                                          "name":  "Smooth Scroll",
+                                          "version":  "2.2.1-1.21.1",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Плавная инерционная прокрутка в чате, EMI и списках настроек",
+                                          "url":  "https://modrinth.com/mod/CllP7wW0/version/1HA8AoCS"
+                                      },
+                                      {
+                                          "name":  "Eating Animation",
+                                          "version":  "1.21+1.9.72",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Плавная покадровая анимация еды и напитков в руках и на хотбаре",
+                                          "url":  "https://modrinth.com/mod/rUgZvGzi/version/KWZCioh0"
+                                      },
+                                      {
+                                          "name":  "Held Item Info",
+                                          "version":  "1.7.0",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Отображение чар, эффектов и содержимого шалкеров прямо над хотбаром",
+                                          "url":  "https://modrinth.com/mod/tEcWzCZz/version/EvcC3qTM"
+                                      },
+                                      {
+                                          "name":  "Visuality",
+                                          "version":  "0.7.7+1.21",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Лёгкие современные частицы блеска кристаллов, искр и окружения без потери FPS",
+                                          "url":  "https://modrinth.com/mod/rI0hvYcd/version/dhKbgdIb"
+                                      },
+                                      {
+                                          "name":  "Extended Drawers",
+                                          "version":  "3.0.4+mc.1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Компактные ящики-стеллажи для тысяч однотипных блоков с иконкой на фасаде",
+                                          "url":  "https://modrinth.com/mod/AhtxbnpG/version/7ayZB1fH"
+                                      },
+                                      {
+                                          "name":  "Refined Storage 2",
+                                          "version":  "2.0.9",
+                                          "category":  "Контент",
+                                          "summary":  "Цифровая сеть хранения, диски, поиск и автокрафт от энергии Tech Reborn",
+                                          "url":  "https://modrinth.com/mod/KDvYkUg3/version/PMoDGaFz"
+                                      },
+                                      {
+                                          "name":  "Patchouli (Полевая книга)",
+                                          "version":  "1.21.1-93-FABRIC",
+                                          "category":  "Интерфейс",
+                                          "summary":  "Иллюстрированная русская книга-энциклопедия по всем модам МайорКрафт",
+                                          "url":  "https://modrinth.com/mod/nU0bVIaL/version/XIjNwQkI"
+                                      },
+                                      {
+                                          "name":  "Bountiful",
+                                          "version":  "8.0.0-beta.2",
+                                          "category":  "Контент",
+                                          "summary":  "Доска ежедневных контрактов на Цитадели с щедрыми наградами",
+                                          "url":  "https://modrinth.com/mod/BpwWFOVM/version/LFm1BWOE"
+                                      },
+                                      {
+                                          "name":  "Kambrik",
+                                          "version":  "8.0.0-beta.2",
+                                          "category":  "Утилиты",
+                                          "summary":  "Библиотека для работы Доски контрактов Bountiful",
+                                          "url":  "https://modrinth.com/mod/zfbCkvdZ/version/eMIEIbFZ"
+                                      },
+                                      {
+                                          "name":  "Lootr",
+                                          "version":  "1.21.1-1.11.38.127",
+                                          "category":  "Контент",
+                                          "summary":  "Персональный лут в каждом сундуке данжей и крепостей для каждого игрока",
+                                          "url":  "https://modrinth.com/mod/EltpO5cN/version/nar56EsW"
+                                      },
+                                      {
+                                          "name":  "Artifacts",
+                                          "version":  "13.2.4",
+                                          "category":  "Контент",
+                                          "summary":  "Редкие аксессуары из данжей с уникальными пассивными способностями",
+                                          "url":  "https://modrinth.com/mod/P0Mu4wcQ/version/cTss6Iq4"
+                                      },
+                                      {
+                                          "name":  "Traveler\u0027s Backpack",
+                                          "version":  "1.21.1-10.1.40",
+                                          "category":  "Контент",
+                                          "summary":  "Улучшаемые рюкзаки с баками для жидкостей и слотом на спине",
+                                          "url":  "https://modrinth.com/mod/rlloIFEV/version/q2nboqiM"
+                                      },
+                                      {
+                                          "name":  "Waystones",
+                                          "version":  "1.21.1-21.1.48",
+                                          "category":  "Контент",
+                                          "summary":  "Путевые камни для мгновенных телепортов между базами и Цитаделью",
+                                          "url":  "https://modrinth.com/mod/LOpKHB2A/version/uapItfsF"
+                                      },
+                                      {
+                                          "name":  "Farmer\u0027s Delight",
+                                          "version":  "1.21.1-3.3.6+refabricated",
+                                          "category":  "Контент",
+                                          "summary":  "Уютная кулинария, плиты, котелки и сытные блюда с полезными баффами",
+                                          "url":  "https://modrinth.com/mod/7vxePowz/version/wbVXT4Ua"
+                                      },
+                                      {
+                                          "name":  "Carry On",
+                                          "version":  "1.21.1-2.2.6.13",
+                                          "category":  "Утилиты",
+                                          "summary":  "Переноска заполненных сундуков и животных на руках (Shift+ПКМ)",
+                                          "url":  "https://modrinth.com/mod/joEfVgkn/version/iDV62vEU"
+                                      },
+                                      {
+                                          "name":  "Emotecraft",
+                                          "version":  "2.4.12-fabric",
+                                          "category":  "Карта и чат",
+                                          "summary":  "Анимированные эмоции и танцы персонажей в игре (клавиша B)",
+                                          "url":  "https://modrinth.com/mod/pZ2wrerK/version/daqt5qcK"
+                                      },
+                                      {
+                                          "name":  "Trade Cycling",
+                                          "version":  "1.21.1-1.0.23",
+                                          "category":  "Утилиты",
+                                          "summary":  "Кнопка смены торгов у жителей без сноса рабочего стола",
+                                          "url":  "https://modrinth.com/mod/qpPoAL6m/version/MLsKtoqa"
+                                      },
+                                      {
+                                          "name":  "Polymorph",
+                                          "version":  "1.1.0+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Выбор нужного результата при совпадении рецептов крафта",
+                                          "url":  "https://modrinth.com/mod/tagwiZkJ/version/Ng5Y6KVo"
+                                      },
+                                      {
+                                          "name":  "Trinkets",
+                                          "version":  "3.10.0",
+                                          "category":  "Утилиты",
+                                          "summary":  "Дополнительные слоты аксессуаров для рюкзака и артефактов",
+                                          "url":  "https://modrinth.com/mod/5aaWibi9/version/JagCscwi"
+                                      },
+                                      {
+                                          "name":  "Cardinal Components API",
+                                          "version":  "6.1.3",
+                                          "category":  "Утилиты",
+                                          "summary":  "Библиотека компонентов для рюкзаков и аксессуаров",
+                                          "url":  "https://modrinth.com/mod/K01OU20C/version/nLsCe2VD"
+                                      },
+                                      {
+                                          "name":  "Cloth Config API",
+                                          "version":  "15.0.140-fabric",
+                                          "category":  "Утилиты",
+                                          "summary":  "Библиотека экранов настроек для модов Fabric",
+                                          "url":  "https://modrinth.com/mod/9s6osm5g/version/HpMb5wGb"
+                                      },
+                                      {
+                                          "name":  "Balm",
+                                          "version":  "1.21.1-21.0.68",
+                                          "category":  "Утилиты",
+                                          "summary":  "Библиотека ядра для Waystones",
+                                          "url":  "https://modrinth.com/mod/MBAkmtvl/version/miz9Tmdt"
+                                      },
+                                      {
+                                          "name":  "3D Skin Layers",
+                                          "version":  "1.11.4-mc1.21.1",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Объёмный 3D-рендер второго слоя скинов world404.ru",
+                                          "url":  "https://modrinth.com/mod/zV5r3pPn/version/U5tvqtlF"
+                                      },
+                                      {
+                                          "name":  "Sound Physics Remastered",
+                                          "version":  "1.21.1-1.5.2",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Реалистичная акустика, эхо в пещерах и затухание звука за стенами",
+                                          "url":  "https://modrinth.com/mod/qyVF9oeo/version/BYhL3BDk"
+                                      },
+                                      {
+                                          "name":  "Continuity",
+                                          "version":  "3.0.0+1.21",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Бесшовное стекло и соединённые текстуры без потери FPS",
+                                          "url":  "https://modrinth.com/mod/1IjD5062/version/kSPJ4hQv"
+                                      },
+                                      {
+                                          "name":  "Presence Footsteps",
+                                          "version":  "1.11.2+1.21",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Атмосферные объёмные звуки шагов по разным материалам",
+                                          "url":  "https://modrinth.com/mod/rcTfTZr3/version/CrvsDgLW"
+                                      },
+                                      {
+                                          "name":  "BadOptimizations",
+                                          "version":  "3.0.1-1.20.6-1.21.8",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Микро-оптимизации клиентских тиков, освещения неба и FPS без изменения механик",
+                                          "url":  "https://modrinth.com/mod/g96Z4WVZ/version/vMfAKInY"
+                                      },
+                                      {
+                                          "name":  "MoreCulling",
+                                          "version":  "1.21.1-1.0.8",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Умное отсечение невидимых граней блоков, рамок и механизмов (+FPS на базах)",
+                                          "url":  "https://modrinth.com/mod/51shyZVL/version/LekDmqLf"
+                                      },
+                                      {
+                                          "name":  "Dynamic FPS",
+                                          "version":  "3.11.4+minecraft-1.21.0-fabric",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Снижает нагрузку на видеокарту и процессор, когда окно Minecraft свёрнуто",
+                                          "url":  "https://modrinth.com/mod/LQ3K71Q1/version/GBH14HiF"
                                       },
                                       {
                                           "name":  "Complementary Reimagined",
