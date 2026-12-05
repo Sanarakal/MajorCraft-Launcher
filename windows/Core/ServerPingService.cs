@@ -14,11 +14,10 @@ namespace MajorCraftLauncher.Core
     public sealed class ServerPingService
     {
         private static readonly HttpClient Http = CreateHttpClient();
-        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
 
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(7) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/" + UpdaterService.GetCurrentVersionString());
             return client;
         }
@@ -27,7 +26,8 @@ namespace MajorCraftLauncher.Core
         {
             try
             {
-                using (var resp = await Http.GetAsync(catalogUrl, ct).ConfigureAwait(false))
+                using (var req = new HttpRequestMessage(HttpMethod.Get, catalogUrl))
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode) return null;
                     byte[] bytes = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
@@ -40,25 +40,42 @@ namespace MajorCraftLauncher.Core
             return null;
         }
 
+        public async Task<NewsFeed> FetchNewsAsync(string newsUrl, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(newsUrl)) return null;
+            try
+            {
+                using (var req = new HttpRequestMessage(HttpMethod.Get, newsUrl))
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode) return null;
+                    byte[] bytes = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    return LauncherConfig.ReadJsonBytes<NewsFeed>(bytes);
+                }
+            }
+            catch { }
+            return null;
+        }
+
         public async Task<ServerStatusInfo> FetchStatusAsync(string siteOrigin, string serverAddress, CancellationToken ct = default)
         {
-            // Try direct Minecraft TCP ping first for accurate user-side latency
             var direct = await PingMinecraftTcpAsync(serverAddress, ct).ConfigureAwait(false);
             if (direct != null && direct.Online)
                 return direct;
 
-            // Fallback to website /api/status
             if (!string.IsNullOrWhiteSpace(siteOrigin))
             {
                 try
                 {
                     string url = siteOrigin.TrimEnd('/') + "/api/status";
-                    using (var resp = await Http.GetAsync(url, ct).ConfigureAwait(false))
+                    using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                    using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
                     {
                         if (resp.IsSuccessStatusCode)
                         {
                             string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                            var dict = Json.DeserializeObject(text) as Dictionary<string, object>;
+                            var json = new JavaScriptSerializer();
+                            var dict = json.DeserializeObject(text) as Dictionary<string, object>;
                             if (dict != null)
                             {
                                 bool online = dict.ContainsKey("online") && Convert.ToBoolean(dict["online"]);
@@ -122,21 +139,21 @@ namespace MajorCraftLauncher.Core
                         {
                             using (var handshake = new MemoryStream())
                             {
-                                handshake.WriteByte(0x00); // Handshake packet ID
-                                WriteVarInt(handshake, 767); // 1.21.1 protocol
+                                handshake.WriteByte(0x00);
+                                WriteVarInt(handshake, 767);
                                 byte[] hostBytes = Encoding.UTF8.GetBytes(host);
                                 WriteVarInt(handshake, hostBytes.Length);
                                 handshake.Write(hostBytes, 0, hostBytes.Length);
                                 handshake.WriteByte((byte)(port >> 8));
                                 handshake.WriteByte((byte)(port & 0xFF));
-                                handshake.WriteByte(0x01); // Next state: status
+                                handshake.WriteByte(0x01);
 
                                 using (var req = new MemoryStream())
                                 {
                                     WriteVarInt(req, (int)handshake.Length);
                                     handshake.WriteTo(req);
-                                    req.WriteByte(0x01); // Status Request length
-                                    req.WriteByte(0x00); // Status Request ID
+                                    req.WriteByte(0x01);
+                                    req.WriteByte(0x00);
                                     req.WriteTo(stream);
                                 }
                             }
@@ -151,7 +168,8 @@ namespace MajorCraftLauncher.Core
                                 int strLen = ReadVarInt(pms);
                                 byte[] jsonBytes = ReadExact(pms, strLen);
                                 string jsonStr = Encoding.UTF8.GetString(jsonBytes);
-                                var root = Json.DeserializeObject(jsonStr) as Dictionary<string, object>;
+                                var json = new JavaScriptSerializer();
+                                var root = json.DeserializeObject(jsonStr) as Dictionary<string, object>;
                                 if (root == null) return null;
 
                                 var status = new ServerStatusInfo { Online = true, LatencyMs = latency };

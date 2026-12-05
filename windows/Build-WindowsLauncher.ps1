@@ -105,11 +105,11 @@ if (-not [string]::IsNullOrWhiteSpace($SignedExePath)) {
     }
     if (-not $msbuild) { throw "Modern MSBuild.exe (VS 2022/2026+ or Build Tools) was not found." }
 
-    # Detect installed .NET Framework Targeting Pack (prefer v4.7.1, fall back to v4.7.2 or v4.8 on newer CI images)
+    # Detect installed .NET Framework Targeting Pack (prefer v4.8 for PerMonitorV2 DPI & SystemDefault TLS, fallback to v4.8.1 / v4.7.2)
     $refRoot = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework'
-    $targetFw = 'v4.7.1'
+    $targetFw = 'v4.8'
     if (Test-Path -LiteralPath $refRoot -PathType Container) {
-        foreach ($cand in @('v4.7.1', 'v4.7.2', 'v4.8', 'v4.8.1')) {
+        foreach ($cand in @('v4.8', 'v4.8.1', 'v4.7.2', 'v4.7.1')) {
             if (Test-Path -LiteralPath (Join-Path $refRoot "$cand\mscorlib.dll") -PathType Leaf) {
                 $targetFw = $cand
                 break

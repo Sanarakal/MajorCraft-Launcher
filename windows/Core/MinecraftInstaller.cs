@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -24,19 +26,20 @@ namespace MajorCraftLauncher.Core
 
     public sealed class MinecraftInstaller
     {
+        private const int CurrentConfigRev = 2;
         private const string MojangManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
         private const string MojangResourcesBase = "https://resources.download.minecraft.net/";
         private const string FabricMetaBase = "https://meta.fabricmc.net/v2/versions/loader/";
         private const string DefaultMavenBase = "https://repo1.maven.org/maven2/";
 
+        private static readonly HttpClient Http = CreateHttpClient();
+
         private readonly LauncherConfig config;
         private readonly Action<string> log;
-        private readonly HttpClient http;
-        private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
 
         private sealed class DownloadItem
         {
-            public string Url;
+            public List<string> Urls = new List<string>();
             public string Destination;
             public string Sha1;
             public string Sha512;
@@ -44,30 +47,43 @@ namespace MajorCraftLauncher.Core
             public string Label;
         }
 
+        private static HttpClient CreateHttpClient()
+        {
+            var handler = new HttpClientHandler { AllowAutoRedirect = true };
+            var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(3) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/" + UpdaterService.GetCurrentVersionString());
+            return client;
+        }
+
+        private static JavaScriptSerializer CreateJson() =>
+            new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+
         public MinecraftInstaller(LauncherConfig config, Action<string> log)
         {
             this.config = config;
             this.log = log ?? (_ => { });
-            var handler = new HttpClientHandler { AllowAutoRedirect = true };
-            http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(3) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/2.0");
         }
 
-        public async Task<PreparedGameContext> PrepareAllAsync(ServerProfile profile, IProgress<ProgressUpdate> progress, CancellationToken ct)
+        public async Task<PreparedGameContext> PrepareAllAsync(
+            ServerProfile profile,
+            GpuAdapterInfo gpu,
+            IProgress<ProgressUpdate> progress,
+            CancellationToken ct,
+            bool forceRepair = false)
         {
             string mcVersion = string.IsNullOrWhiteSpace(profile?.Minecraft) ? "1.21.1" : profile.Minecraft.Trim();
             string fabricVersion = profile?.FabricLoaderVersion ?? "0.20.1";
             string instanceDir = config.GetInstanceDir(profile);
 
-            // Step 2/5: Vanilla Minecraft 1.21.1 metadata + client + libraries + natives
+            // Step 2/5: Vanilla Minecraft + Fabric metadata, client jar, libraries, natives
             progress?.Report(new ProgressUpdate
             {
                 StageTitle = "Шаг 2/5 · Minecraft " + mcVersion,
-                Detail = "Загружаем манифест версии Mojang…",
+                Detail = "Проверяем манифесты Mojang и Fabric…",
                 Percent = 5
             });
-            var vanillaDict = await EnsureVanillaVersionJsonAsync(mcVersion, ct).ConfigureAwait(false);
-            var fabricDict = await EnsureFabricProfileJsonAsync(mcVersion, fabricVersion, ct).ConfigureAwait(false);
+            var vanillaDict = await EnsureVanillaVersionJsonAsync(mcVersion, forceRepair, ct).ConfigureAwait(false);
+            var fabricDict = await EnsureFabricProfileJsonAsync(mcVersion, fabricVersion, forceRepair, ct).ConfigureAwait(false);
 
             var ctx = new PreparedGameContext
             {
@@ -79,7 +95,6 @@ namespace MajorCraftLauncher.Core
             };
             Directory.CreateDirectory(ctx.NativesDir);
 
-            // Collect downloads for client jar + libraries (Fabric overrides vanilla libs by group:artifact)
             var libDownloads = new List<DownloadItem>();
             var nativeJarsToExtract = new List<string>();
             var cpByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -94,14 +109,15 @@ namespace MajorCraftLauncher.Core
             long clientSize = GetLong(clientNode, "size");
             if (!RuntimeManager.MatchesSha1(clientJar, clientSha1))
             {
-                libDownloads.Add(new DownloadItem
+                var item = new DownloadItem
                 {
-                    Url = clientUrl,
                     Destination = clientJar,
                     Sha1 = clientSha1,
                     Size = clientSize,
                     Label = "Minecraft " + mcVersion + ".jar"
-                });
+                };
+                item.Urls.Add(clientUrl);
+                libDownloads.Add(item);
             }
 
             // Vanilla libraries
@@ -124,14 +140,17 @@ namespace MajorCraftLauncher.Core
                         long size = GetLong(artifact, "size");
                         if (!string.IsNullOrWhiteSpace(relPath) && !string.IsNullOrWhiteSpace(url))
                         {
-                            string dest = Path.Combine(config.LibrariesDir, relPath.Replace('/', Path.DirectorySeparatorChar));
+                            string dest = LauncherConfig.SafeCombineUnderRoot(config.LibrariesDir, relPath);
                             RegisterClasspath(cpByKey, cpOrder, MavenCoordKey(name, relPath), dest);
                             if (!RuntimeManager.MatchesSha1(dest, sha1))
-                                libDownloads.Add(new DownloadItem { Url = url, Destination = dest, Sha1 = sha1, Size = size, Label = Path.GetFileName(dest) });
+                            {
+                                var item = new DownloadItem { Destination = dest, Sha1 = sha1, Size = size, Label = Path.GetFileName(dest) };
+                                item.Urls.Add(url);
+                                libDownloads.Add(item);
+                            }
                         }
                     }
 
-                    // Legacy classifiers natives (if present)
                     var nativesMap = GetDict(lib, "natives");
                     var classifiers = GetDict(libDl, "classifiers");
                     if (nativesMap != null && classifiers != null && nativesMap.ContainsKey("windows"))
@@ -145,17 +164,21 @@ namespace MajorCraftLauncher.Core
                             string sha1 = GetStr(nativeArt, "sha1");
                             if (!string.IsNullOrWhiteSpace(relPath) && !string.IsNullOrWhiteSpace(url))
                             {
-                                string dest = Path.Combine(config.LibrariesDir, relPath.Replace('/', Path.DirectorySeparatorChar));
+                                string dest = LauncherConfig.SafeCombineUnderRoot(config.LibrariesDir, relPath);
                                 nativeJarsToExtract.Add(dest);
                                 if (!RuntimeManager.MatchesSha1(dest, sha1))
-                                    libDownloads.Add(new DownloadItem { Url = url, Destination = dest, Sha1 = sha1, Size = GetLong(nativeArt, "size"), Label = Path.GetFileName(dest) });
+                                {
+                                    var item = new DownloadItem { Destination = dest, Sha1 = sha1, Size = GetLong(nativeArt, "size"), Label = Path.GetFileName(dest) };
+                                    item.Urls.Add(url);
+                                    libDownloads.Add(item);
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Fabric libraries (override matching vanilla coordinates, e.g., org.ow2.asm:asm)
+            // Fabric libraries
             var fabricLibs = GetArr(fabricDict, "libraries");
             if (fabricLibs != null)
             {
@@ -169,20 +192,25 @@ namespace MajorCraftLauncher.Core
                     if (!baseUrl.EndsWith("/")) baseUrl += "/";
                     string relPath = MavenToPath(name);
                     if (relPath == null) continue;
-                    string dest = Path.Combine(config.LibrariesDir, relPath.Replace('/', Path.DirectorySeparatorChar));
+                    string dest = LauncherConfig.SafeCombineUnderRoot(config.LibrariesDir, relPath);
                     string sha1 = GetStr(lib, "sha1");
                     RegisterClasspath(cpByKey, cpOrder, MavenCoordKey(name, relPath), dest);
-                    bool ok = !string.IsNullOrWhiteSpace(sha1) ? RuntimeManager.MatchesSha1(dest, sha1) : (File.Exists(dest) && new FileInfo(dest).Length > 0);
+                    bool ok = !string.IsNullOrWhiteSpace(sha1)
+                        ? RuntimeManager.MatchesSha1(dest, sha1)
+                        : (File.Exists(dest) && new FileInfo(dest).Length > 0);
                     if (!ok)
                     {
-                        libDownloads.Add(new DownloadItem
+                        var item = new DownloadItem
                         {
-                            Url = baseUrl + relPath,
                             Destination = dest,
                             Sha1 = sha1,
                             Size = GetLong(lib, "size"),
                             Label = Path.GetFileName(dest)
-                        });
+                        };
+                        item.Urls.Add(baseUrl + relPath);
+                        if (!baseUrl.Equals(DefaultMavenBase, StringComparison.OrdinalIgnoreCase))
+                            item.Urls.Add(DefaultMavenBase + relPath);
+                        libDownloads.Add(item);
                     }
                 }
             }
@@ -201,15 +229,15 @@ namespace MajorCraftLauncher.Core
 
             if (libDownloads.Count > 0)
             {
-                log(string.Format("[Install] Скачиваем {0} библиотек Minecraft & Fabric…", libDownloads.Count));
-                await DownloadBatchAsync(libDownloads, "Шаг 2/5 · Minecraft " + mcVersion + " и Fabric " + fabricVersion, progress, ct).ConfigureAwait(false);
+                log(string.Format("[Install] Скачиваем {0} библиотек Minecraft и Fabric…", libDownloads.Count));
+                await DownloadBatchAsync(libDownloads, "Шаг 2/5 · Minecraft " + mcVersion + " и Fabric " + fabricVersion, progress, ct, concurrency: 6).ConfigureAwait(false);
             }
             else
             {
-                log("[Install] Все библиотеки Minecraft и Fabric уже проверены.");
+                log("[Install] Все библиотеки Minecraft и Fabric проверены.");
             }
 
-            // Extract any native DLLs from natives-windows jars on classpath as well as classifiers
+            // Extract native DLLs (on forceRepair clean old natives first)
             foreach (string cpJar in cpByKey.Values)
             {
                 if (cpJar.IndexOf("natives-windows", StringComparison.OrdinalIgnoreCase) >= 0 &&
@@ -219,9 +247,8 @@ namespace MajorCraftLauncher.Core
                     nativeJarsToExtract.Add(cpJar);
                 }
             }
-            await Task.Run(() => ExtractNatives(nativeJarsToExtract.Distinct(StringComparer.OrdinalIgnoreCase), ctx.NativesDir), ct).ConfigureAwait(false);
+            await Task.Run(() => ExtractNatives(nativeJarsToExtract.Distinct(StringComparer.OrdinalIgnoreCase), ctx.NativesDir, forceRepair), ct).ConfigureAwait(false);
 
-            // Build final classpath: Fabric + Vanilla libraries + client.jar
             foreach (string key in cpOrder)
                 ctx.ClasspathJars.Add(cpByKey[key]);
             ctx.ClasspathJars.Add(clientJar);
@@ -229,21 +256,26 @@ namespace MajorCraftLauncher.Core
             // Step 3/5: Assets
             var assetIndexNode = GetDict(vanillaDict, "assetIndex");
             ctx.AssetIndexId = GetStr(assetIndexNode, "id") ?? "17";
-            await EnsureAssetsAsync(assetIndexNode, progress, ct).ConfigureAwait(false);
+            await EnsureAssetsAsync(assetIndexNode, forceRepair, progress, ct).ConfigureAwait(false);
 
-            // Step 4/5: Modpack (.mrpack) + client mods + overrides + options.txt + servers.dat
-            await EnsureModpackAsync(profile, instanceDir, progress, ct).ConfigureAwait(false);
+            // Step 4/5: Modpack (.mrpack) + Dual-Mirror CDN + Versioned Config Migration + GPU Preset + servers.dat NBT merge
+            await EnsureModpackAsync(profile, instanceDir, gpu, forceRepair, progress, ct).ConfigureAwait(false);
             EnsureDefaultOptions(instanceDir);
             EnsureDefaultServersDat(instanceDir, profile);
+
+            // Apply chosen/auto graphics preset safely to iris.properties
+            string effectivePreset = GpuService.ResolveEffectivePreset(config.Preferences.GraphicsPreset, gpu);
+            GpuService.ApplyIrisPreset(instanceDir, effectivePreset, log);
 
             return ctx;
         }
 
-        private async Task<Dictionary<string, object>> EnsureVanillaVersionJsonAsync(string mcVersion, CancellationToken ct)
+        private async Task<Dictionary<string, object>> EnsureVanillaVersionJsonAsync(string mcVersion, bool forceRefresh, CancellationToken ct)
         {
+            var json = CreateJson();
             string versionDir = Path.Combine(config.VersionsDir, mcVersion);
             string jsonPath = Path.Combine(versionDir, mcVersion + ".json");
-            if (File.Exists(jsonPath))
+            if (!forceRefresh && File.Exists(jsonPath))
             {
                 try
                 {
@@ -254,7 +286,7 @@ namespace MajorCraftLauncher.Core
             }
 
             log("[Install] Загружаем version_manifest_v2.json Mojang…");
-            string manifestText = await http.GetStringAsync(MojangManifestUrl).ConfigureAwait(false);
+            string manifestText = await GetStringWithCancelAsync(MojangManifestUrl, ct).ConfigureAwait(false);
             var manifest = json.DeserializeObject(manifestText) as Dictionary<string, object>;
             var versions = GetArr(manifest, "versions");
             string versionUrl = null;
@@ -275,7 +307,7 @@ namespace MajorCraftLauncher.Core
             if (string.IsNullOrWhiteSpace(versionUrl))
                 throw new InvalidOperationException("Версия Minecraft " + mcVersion + " не найдена в манифесте Mojang.");
 
-            byte[] raw = await http.GetByteArrayAsync(versionUrl).ConfigureAwait(false);
+            byte[] raw = await GetBytesWithCancelAsync(versionUrl, ct).ConfigureAwait(false);
             LauncherConfig.AtomicWriteBytes(jsonPath, raw);
             if (!string.IsNullOrWhiteSpace(versionSha1) && !RuntimeManager.MatchesSha1(jsonPath, versionSha1))
                 throw new InvalidDataException("SHA-1 файла версии Minecraft " + mcVersion + " не совпал.");
@@ -283,11 +315,12 @@ namespace MajorCraftLauncher.Core
             return json.DeserializeObject(LauncherConfig.Utf8NoBom.GetString(raw)) as Dictionary<string, object>;
         }
 
-        private async Task<Dictionary<string, object>> EnsureFabricProfileJsonAsync(string mcVersion, string fabricVersion, CancellationToken ct)
+        private async Task<Dictionary<string, object>> EnsureFabricProfileJsonAsync(string mcVersion, string fabricVersion, bool forceRefresh, CancellationToken ct)
         {
+            var json = CreateJson();
             string profileId = "fabric-loader-" + fabricVersion + "-" + mcVersion;
             string jsonPath = Path.Combine(config.VersionsDir, profileId, profileId + ".json");
-            if (File.Exists(jsonPath))
+            if (!forceRefresh && File.Exists(jsonPath))
             {
                 try
                 {
@@ -299,13 +332,14 @@ namespace MajorCraftLauncher.Core
 
             string url = FabricMetaBase + Uri.EscapeDataString(mcVersion) + "/" + Uri.EscapeDataString(fabricVersion) + "/profile/json";
             log("[Install] Загружаем профиль Fabric " + fabricVersion + "…");
-            byte[] raw = await http.GetByteArrayAsync(url).ConfigureAwait(false);
+            byte[] raw = await GetBytesWithCancelAsync(url, ct).ConfigureAwait(false);
             LauncherConfig.AtomicWriteBytes(jsonPath, raw);
             return json.DeserializeObject(LauncherConfig.Utf8NoBom.GetString(raw)) as Dictionary<string, object>;
         }
 
-        private async Task EnsureAssetsAsync(Dictionary<string, object> assetIndexNode, IProgress<ProgressUpdate> progress, CancellationToken ct)
+        private async Task EnsureAssetsAsync(Dictionary<string, object> assetIndexNode, bool verifyHashes, IProgress<ProgressUpdate> progress, CancellationToken ct)
         {
+            var json = CreateJson();
             string indexId = GetStr(assetIndexNode, "id") ?? "17";
             string indexUrl = GetStr(assetIndexNode, "url");
             string indexSha1 = GetStr(assetIndexNode, "sha1");
@@ -324,7 +358,7 @@ namespace MajorCraftLauncher.Core
                     Detail = "Загружаем индекс ассетов " + indexId + "…",
                     Percent = 5
                 });
-                byte[] raw = await http.GetByteArrayAsync(indexUrl).ConfigureAwait(false);
+                byte[] raw = await GetBytesWithCancelAsync(indexUrl, ct).ConfigureAwait(false);
                 LauncherConfig.AtomicWriteBytes(indexPath, raw);
             }
 
@@ -341,16 +375,20 @@ namespace MajorCraftLauncher.Core
                 if (string.IsNullOrWhiteSpace(hash) || hash.Length < 4) continue;
                 string prefix = hash.Substring(0, 2);
                 string dest = Path.Combine(objectsDir, prefix, hash);
-                if (!File.Exists(dest) || (size > 0 && new FileInfo(dest).Length != size))
+                bool ok = File.Exists(dest)
+                    && (size <= 0 || new FileInfo(dest).Length == size)
+                    && (!verifyHashes || RuntimeManager.MatchesSha1(dest, hash));
+                if (!ok)
                 {
-                    missing.Add(new DownloadItem
+                    var item = new DownloadItem
                     {
-                        Url = MojangResourcesBase + prefix + "/" + hash,
                         Destination = dest,
                         Sha1 = hash,
                         Size = size,
                         Label = kvp.Key
-                    });
+                    };
+                    item.Urls.Add(MojangResourcesBase + prefix + "/" + hash);
+                    missing.Add(item);
                 }
             }
 
@@ -361,7 +399,7 @@ namespace MajorCraftLauncher.Core
             }
             else
             {
-                log("[Assets] Все игровые ресурсы и звуки уже на месте.");
+                log("[Assets] Все игровые ресурсы и звуки проверены.");
             }
         }
 
@@ -375,7 +413,6 @@ namespace MajorCraftLauncher.Core
             if (RuntimeManager.MatchesSha256(cached, sha))
                 return cached;
 
-            // Check bundled packs directory next to exe
             string bundled = Path.Combine(config.AppBaseDir, "packs", sha + ".mrpack");
             if (File.Exists(bundled) && RuntimeManager.MatchesSha256(bundled, sha))
             {
@@ -383,25 +420,103 @@ namespace MajorCraftLauncher.Core
                 return cached;
             }
 
-            // Download from site
             Uri catalogUri = new Uri(config.Bootstrap.CatalogUrl);
             Uri packUri = new Uri(catalogUri, profile.PackUrl);
             log("[Modpack] Скачиваем сборку " + packUri + "…");
-            progress?.Report(new ProgressUpdate
+            string tmp = cached + "." + Guid.NewGuid().ToString("N") + ".part";
+            try
             {
-                StageTitle = "Шаг 4/5 · Сборка " + profile.Name,
-                Detail = "Скачиваем архив .mrpack…",
-                Percent = 10
-            });
-            byte[] data = await http.GetByteArrayAsync(packUri).ConfigureAwait(false);
-            LauncherConfig.AtomicWriteBytes(cached, data);
-            if (!RuntimeManager.MatchesSha256(cached, sha))
-                throw new InvalidDataException("Контрольная сумма .mrpack не совпадает с каталогом.");
-            return cached;
+                using (var req = new HttpRequestMessage(HttpMethod.Get, packUri))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    long total = resp.Content.Headers.ContentLength ?? 0;
+                    var sw = Stopwatch.StartNew();
+                    long received = 0;
+                    long lastMs = 0;
+                    using (var input = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var output = File.Create(tmp))
+                    {
+                        var buf = new byte[65536];
+                        while (true)
+                        {
+                            int n = await input.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false);
+                            if (n == 0) break;
+                            await output.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
+                            received += n;
+                            long ms = sw.ElapsedMilliseconds;
+                            if (ms - lastMs >= 120 || (total > 0 && received >= total))
+                            {
+                                lastMs = ms;
+                                double speed = ms > 100 ? (received * 1000.0 / ms) : 0;
+                                double eta = (speed > 1024 && total > received) ? (total - received) / speed : -1;
+                                progress?.Report(new ProgressUpdate
+                                {
+                                    StageTitle = "Шаг 4/5 · Сборка " + profile.Name,
+                                    Detail = total > 0
+                                        ? string.Format("Архив .mrpack · {0:F1} / {1:F1} МБ", received / 1048576.0, total / 1048576.0)
+                                        : string.Format("Архив .mrpack · {0:F1} МБ", received / 1048576.0),
+                                    Percent = total > 0 ? Math.Min(25.0, received * 25.0 / total) : 10,
+                                    SpeedBytesPerSec = speed,
+                                    EtaSeconds = eta
+                                });
+                            }
+                        }
+                    }
+                }
+
+                if (!RuntimeManager.MatchesSha256(tmp, sha))
+                    throw new InvalidDataException("Контрольная сумма .mrpack не совпадает с каталогом.");
+
+                LauncherConfig.AtomicMoveFile(tmp, cached);
+                return cached;
+            }
+            finally
+            {
+                if (File.Exists(tmp)) try { File.Delete(tmp); } catch { }
+            }
         }
 
-        private async Task EnsureModpackAsync(ServerProfile profile, string instanceDir, IProgress<ProgressUpdate> progress, CancellationToken ct)
+        public static List<string> BuildDualMirrorUrls(string relPath, IEnumerable<string> manifestUrls, string siteOrigin)
         {
+            var urls = new List<string>();
+            if (manifestUrls != null)
+            {
+                foreach (string u in manifestUrls)
+                {
+                    if (!string.IsNullOrWhiteSpace(u) && !urls.Contains(u, StringComparer.OrdinalIgnoreCase))
+                        urls.Add(u.Trim());
+                }
+            }
+
+            string cleanOrigin = (siteOrigin ?? "https://world404.ru").TrimEnd('/');
+            string normPath = (relPath ?? "").Replace('\\', '/');
+            string fileName = Path.GetFileName(normPath);
+            if (!string.IsNullOrWhiteSpace(fileName))
+            {
+                string encoded = Uri.EscapeDataString(fileName);
+                string mirrorUrl = null;
+                if (normPath.StartsWith("mods/", StringComparison.OrdinalIgnoreCase))
+                    mirrorUrl = cleanOrigin + "/downloads/mods/" + encoded;
+                else if (normPath.StartsWith("shaderpacks/", StringComparison.OrdinalIgnoreCase))
+                    mirrorUrl = cleanOrigin + "/downloads/shaderpacks/" + encoded;
+
+                if (!string.IsNullOrWhiteSpace(mirrorUrl) && !urls.Contains(mirrorUrl, StringComparer.OrdinalIgnoreCase))
+                    urls.Add(mirrorUrl);
+            }
+
+            return urls;
+        }
+
+        private async Task EnsureModpackAsync(
+            ServerProfile profile,
+            string instanceDir,
+            GpuAdapterInfo gpu,
+            bool forceRepair,
+            IProgress<ProgressUpdate> progress,
+            CancellationToken ct)
+        {
+            var json = CreateJson();
             progress?.Report(new ProgressUpdate
             {
                 StageTitle = "Шаг 4/5 · Моды «" + profile.Name + "»",
@@ -413,8 +528,21 @@ namespace MajorCraftLauncher.Core
             string modsDir = Path.Combine(instanceDir, "mods");
             Directory.CreateDirectory(modsDir);
 
+            // Load previous versioned pack state (prevents clobbering user shader/Xaero/Jade/EMI configs on every launch!)
+            string statePath = Path.Combine(instanceDir, ".pack-state.json");
+            PackInstanceState prevState = null;
+            if (File.Exists(statePath))
+            {
+                try { prevState = LauncherConfig.ReadJson<PackInstanceState>(statePath); } catch { }
+            }
+            bool isPackOrRevUpdated = forceRepair
+                || prevState == null
+                || !string.Equals(prevState.PackSha256, profile.PackSha256, StringComparison.OrdinalIgnoreCase)
+                || prevState.ConfigRev < CurrentConfigRev;
+
             var modDownloads = new List<DownloadItem>();
             var expectedModFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string siteOrigin = config.Bootstrap?.SiteUrl ?? "https://world404.ru";
 
             using (var zip = ZipFile.OpenRead(mrpackPath))
             {
@@ -439,10 +567,9 @@ namespace MajorCraftLauncher.Core
                             continue;
 
                         string relPath = (GetStr(f, "path") ?? "").Replace('\\', '/');
-                        if (string.IsNullOrWhiteSpace(relPath) || relPath.Contains("..") || Path.IsPathRooted(relPath))
-                            continue;
+                        if (string.IsNullOrWhiteSpace(relPath)) continue;
 
-                        string dest = Path.Combine(instanceDir, relPath.Replace('/', Path.DirectorySeparatorChar));
+                        string dest = LauncherConfig.SafeCombineUnderRoot(instanceDir, relPath);
                         if (relPath.StartsWith("mods/", StringComparison.OrdinalIgnoreCase))
                             expectedModFiles.Add(Path.GetFileName(dest));
 
@@ -457,13 +584,14 @@ namespace MajorCraftLauncher.Core
 
                         if (!valid)
                         {
-                            var dlUrls = GetArr(f, "downloads");
-                            string url = dlUrls != null && dlUrls.Length > 0 ? dlUrls[0]?.ToString() : null;
-                            if (string.IsNullOrWhiteSpace(url))
+                            var dlArr = GetArr(f, "downloads");
+                            var primaryUrls = dlArr != null ? dlArr.Select(x => x?.ToString()).Where(s => !string.IsNullOrWhiteSpace(s)) : Enumerable.Empty<string>();
+                            var urls = BuildDualMirrorUrls(relPath, primaryUrls, siteOrigin);
+                            if (urls.Count == 0)
                                 throw new InvalidDataException("Нет ссылки для загрузки мода " + relPath);
                             modDownloads.Add(new DownloadItem
                             {
-                                Url = url,
+                                Urls = urls,
                                 Destination = dest,
                                 Sha1 = sha1,
                                 Sha512 = sha512,
@@ -474,7 +602,7 @@ namespace MajorCraftLauncher.Core
                     }
                 }
 
-                // Extract overrides and client-overrides
+                // Extract overrides and client-overrides with Zip-Slip protection & user-friendly config policy
                 foreach (var entry in zip.Entries)
                 {
                     string fn = entry.FullName.Replace('\\', '/');
@@ -484,19 +612,34 @@ namespace MajorCraftLauncher.Core
                         sub = fn.Substring("overrides/".Length);
                     else if (fn.StartsWith("client-overrides/", StringComparison.OrdinalIgnoreCase))
                         sub = fn.Substring("client-overrides/".Length);
-                    if (string.IsNullOrWhiteSpace(sub) || sub.Contains("..")) continue;
-                    string target = Path.Combine(instanceDir, sub.Replace('/', Path.DirectorySeparatorChar));
-                    Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    // Never clobber user-editable shader/video configs once created,
-                    // but always update managed pack configs, localization packs, and tuned shader presets
-                    bool overwriteConfig = (sub.StartsWith("config/", StringComparison.OrdinalIgnoreCase)
-                            && !sub.Equals("config/iris.properties", StringComparison.OrdinalIgnoreCase)
-                            && !sub.Equals("config/sodium-options.json", StringComparison.OrdinalIgnoreCase)
-                            && !sub.Equals("config/voicechat/voicechat-client.properties", StringComparison.OrdinalIgnoreCase))
-                        || sub.StartsWith("mods/majorcraft-", StringComparison.OrdinalIgnoreCase)
+                    if (string.IsNullOrWhiteSpace(sub)) continue;
+
+                    string target = LauncherConfig.SafeCombineUnderRoot(instanceDir, sub);
+
+                    // Track override mods (like majorcraft-ui-1.0.0.jar) in managed mods list too!
+                    if (sub.StartsWith("mods/", StringComparison.OrdinalIgnoreCase) && sub.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                        expectedModFiles.Add(Path.GetFileName(target));
+
+                    // Always keep managed binary packs/mods synced; NEVER clobber user-editable configs after initial install!
+                    bool alwaysSyncManaged = sub.StartsWith("mods/majorcraft-", StringComparison.OrdinalIgnoreCase)
                         || sub.Equals("resourcepacks/MajorCraft-RU.zip", StringComparison.OrdinalIgnoreCase)
+                        || sub.Equals("config/modernfix-mixins.properties", StringComparison.OrdinalIgnoreCase);
+
+                    // Update non-user-customizable system configs only when packVersion / configRev actually changes
+                    bool isFirstInstallOnly = sub.Equals("config/iris.properties", StringComparison.OrdinalIgnoreCase)
+                        || sub.Equals("config/sodium-options.json", StringComparison.OrdinalIgnoreCase)
+                        || sub.Equals("config/voicechat/voicechat-client.properties", StringComparison.OrdinalIgnoreCase)
+                        || sub.Equals("servers.dat", StringComparison.OrdinalIgnoreCase)
+                        || sub.StartsWith("config/xaero/", StringComparison.OrdinalIgnoreCase)
+                        || sub.Equals("config/jade/jade.json", StringComparison.OrdinalIgnoreCase)
+                        || sub.Equals("config/emi.css", StringComparison.OrdinalIgnoreCase)
                         || sub.EndsWith(".zip.txt", StringComparison.OrdinalIgnoreCase);
-                    if (!File.Exists(target) || overwriteConfig)
+
+                    bool shouldWrite = !File.Exists(target)
+                        || alwaysSyncManaged
+                        || (isPackOrRevUpdated && !isFirstInstallOnly && sub.StartsWith("config/", StringComparison.OrdinalIgnoreCase));
+
+                    if (shouldWrite)
                     {
                         using (var src = entry.Open())
                         using (var ms = new MemoryStream())
@@ -508,29 +651,60 @@ namespace MajorCraftLauncher.Core
                 }
             }
 
-            // Clean up old managed mods that are no longer in the pack
-            string managedMarker = Path.Combine(instanceDir, ".managed-mods.txt");
-            if (File.Exists(managedMarker))
+            // Clean up old managed mods that are no longer in the pack (merge legacy .managed-mods.txt + new .pack-state.json)
+            var previousManaged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (prevState?.ManagedMods != null)
             {
-                foreach (string oldMod in File.ReadAllLines(managedMarker, LauncherConfig.Utf8NoBom))
+                foreach (string m in prevState.ManagedMods)
+                    if (!string.IsNullOrWhiteSpace(m)) previousManaged.Add(m.Trim());
+            }
+            string legacyMarker = Path.Combine(instanceDir, ".managed-mods.txt");
+            if (File.Exists(legacyMarker))
+            {
+                try
                 {
-                    if (!string.IsNullOrWhiteSpace(oldMod) && !expectedModFiles.Contains(oldMod.Trim()))
+                    foreach (string oldMod in File.ReadAllLines(legacyMarker, LauncherConfig.Utf8NoBom))
+                        if (!string.IsNullOrWhiteSpace(oldMod)) previousManaged.Add(oldMod.Trim());
+                }
+                catch { }
+            }
+
+            foreach (string oldMod in previousManaged)
+            {
+                if (!expectedModFiles.Contains(oldMod))
+                {
+                    string oldPath = Path.Combine(modsDir, oldMod);
+                    try
                     {
-                        string oldPath = Path.Combine(modsDir, oldMod.Trim());
-                        try { if (File.Exists(oldPath)) File.Delete(oldPath); } catch { }
+                        if (File.Exists(oldPath))
+                        {
+                            File.Delete(oldPath);
+                            log("[Modpack] Удалён устаревший мод: " + oldMod);
+                        }
                     }
+                    catch { }
                 }
             }
-            LauncherConfig.AtomicWriteBytes(managedMarker, LauncherConfig.Utf8NoBom.GetBytes(string.Join("\n", expectedModFiles)));
+
+            var newState = new PackInstanceState
+            {
+                PackVersion = profile.PackVersion,
+                PackSha256 = profile.PackSha256,
+                ConfigRev = CurrentConfigRev,
+                ManagedMods = expectedModFiles.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray(),
+                InitialGraphicsApplied = true
+            };
+            LauncherConfig.WriteJson(statePath, newState);
+            LauncherConfig.AtomicWriteBytes(legacyMarker, LauncherConfig.Utf8NoBom.GetBytes(string.Join("\n", newState.ManagedMods)));
 
             if (modDownloads.Count > 0)
             {
-                log(string.Format("[Modpack] Скачиваем {0} модов сборки…", modDownloads.Count));
+                log(string.Format("[Modpack] Скачиваем {0} файлов сборки (Dual-Mirror CDN)…", modDownloads.Count));
                 await DownloadBatchAsync(modDownloads, "Шаг 4/5 · Моды «" + profile.Name + "»", progress, ct, concurrency: 4).ConfigureAwait(false);
             }
             else
             {
-                log("[Modpack] Все моды сборки проверены и актуальны.");
+                log("[Modpack] Все " + expectedModFiles.Count + " модов сборки проверены и актуальны.");
             }
         }
 
@@ -566,12 +740,12 @@ namespace MajorCraftLauncher.Core
                 return;
             }
 
-            // Ensure Russian UI + MajorCraft-RU.zip localization pack are enabled on existing installs
             try
             {
                 var lines = File.ReadAllLines(optionsPath, LauncherConfig.Utf8NoBom).ToList();
                 bool changed = false;
                 bool foundPacks = false;
+                bool foundTutorial = false;
                 for (int i = 0; i < lines.Count; i++)
                 {
                     if (lines[i].StartsWith("highContrast:true", StringComparison.Ordinal))
@@ -583,6 +757,15 @@ namespace MajorCraftLauncher.Core
                     {
                         lines[i] = "realmsNotifications:false";
                         changed = true;
+                    }
+                    else if (lines[i].StartsWith("tutorialStep:", StringComparison.Ordinal))
+                    {
+                        foundTutorial = true;
+                        if (!lines[i].Equals("tutorialStep:none", StringComparison.Ordinal))
+                        {
+                            lines[i] = "tutorialStep:none";
+                            changed = true;
+                        }
                     }
                     else if (lines[i].StartsWith("resourcePacks:", StringComparison.Ordinal))
                     {
@@ -605,6 +788,11 @@ namespace MajorCraftLauncher.Core
                             }
                         }
                     }
+                }
+                if (!foundTutorial)
+                {
+                    lines.Add("tutorialStep:none");
+                    changed = true;
                 }
                 if (hasRuPack && !foundPacks)
                 {
@@ -637,9 +825,7 @@ namespace MajorCraftLauncher.Core
                     }
                 }
                 if (changed)
-                {
                     LauncherConfig.AtomicWriteBytes(optionsPath, LauncherConfig.Utf8NoBom.GetBytes(string.Join("\n", lines) + "\n"));
-                }
             }
             catch { }
         }
@@ -649,88 +835,219 @@ namespace MajorCraftLauncher.Core
             string serversPath = Path.Combine(instanceDir, "servers.dat");
             string addr = config.GetEffectiveServerAddress(profile);
             if (string.IsNullOrWhiteSpace(addr)) addr = "world404.ru:25565";
-            string hostOnly = addr.Contains(":") ? addr.Substring(0, addr.IndexOf(':')) : addr;
+            string serverTitle = "\u00a76\u00a7lМайорКрафт \u00a78\u00b7 \u00a7f" + (profile?.Name ?? "Лёгкий HiTech");
             try
             {
-                if (File.Exists(serversPath) && new FileInfo(serversPath).Length > 16)
-                {
-                    string rawText = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(serversPath));
-                    if (rawText.IndexOf(hostOnly, StringComparison.OrdinalIgnoreCase) >= 0)
-                        return;
-                }
-                using (var ms = new MemoryStream())
-                {
-                    Action<string> writeUtf = s =>
-                    {
-                        byte[] b = System.Text.Encoding.UTF8.GetBytes(s);
-                        ms.WriteByte((byte)((b.Length >> 8) & 0xFF));
-                        ms.WriteByte((byte)(b.Length & 0xFF));
-                        ms.Write(b, 0, b.Length);
-                    };
-                    ms.WriteByte(10); writeUtf("");
-                    ms.WriteByte(9); writeUtf("servers");
-                    ms.WriteByte(10);
-                    ms.WriteByte(0); ms.WriteByte(0); ms.WriteByte(0); ms.WriteByte(1);
-                    ms.WriteByte(1); writeUtf("acceptTextures"); ms.WriteByte(1);
-                    ms.WriteByte(1); writeUtf("hidden"); ms.WriteByte(0);
-                    ms.WriteByte(8); writeUtf("ip"); writeUtf(addr);
-                    ms.WriteByte(8); writeUtf("name"); writeUtf("\u00a76\u00a7lМайорКрафт \u00a78\u00b7 \u00a7fЛёгкий HiTech");
-                    ms.WriteByte(0);
-                    ms.WriteByte(0);
-                    LauncherConfig.AtomicWriteBytes(serversPath, ms.ToArray());
-                }
+                EnsureServerEntryInServersDat(serversPath, serverTitle, addr);
             }
             catch { }
         }
 
-        private async Task DownloadBatchAsync(List<DownloadItem> items, string stageTitle, IProgress<ProgressUpdate> progress, CancellationToken ct, int concurrency = 8)
+        /// <summary>
+        /// Safely inserts our server into Minecraft's uncompressed NBT servers.dat without erasing other user servers.
+        /// </summary>
+        public static void EnsureServerEntryInServersDat(string serversPath, string serverName, string serverAddress)
+        {
+            string hostOnly = serverAddress.Contains(":") ? serverAddress.Substring(0, serverAddress.IndexOf(':')) : serverAddress;
+            byte[] existingBytes = File.Exists(serversPath) ? File.ReadAllBytes(serversPath) : null;
+            if (existingBytes != null && existingBytes.Length > 16)
+            {
+                string rawText = Encoding.UTF8.GetString(existingBytes);
+                if (rawText.IndexOf(hostOnly, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return;
+
+                // Try non-destructive NBT prepend into existing TAG_List "servers"
+                byte[] merged = TryPrependServerToNbt(existingBytes, serverName, serverAddress);
+                if (merged != null)
+                {
+                    LauncherConfig.AtomicWriteBytes(serversPath, merged);
+                    return;
+                }
+            }
+
+            // Create fresh servers.dat
+            using (var ms = new MemoryStream())
+            {
+                ms.WriteByte(10); WriteNbtUtf(ms, "");
+                ms.WriteByte(9); WriteNbtUtf(ms, "servers");
+                ms.WriteByte(10); // list element type = TAG_Compound
+                WriteBigEndianInt(ms, 1);
+                WriteServerCompoundBody(ms, serverName, serverAddress);
+                ms.WriteByte(0); // TAG_End root
+                LauncherConfig.AtomicWriteBytes(serversPath, ms.ToArray());
+            }
+        }
+
+        private static byte[] TryPrependServerToNbt(byte[] nbt, string serverName, string serverAddress)
+        {
+            try
+            {
+                // Standard Minecraft servers.dat header: 0x0A 0x00 0x00 0x09 0x00 0x07 "servers" 0x0A <int32 count> <entries...> 0x00
+                byte[] marker = new byte[] { 0x09, 0x00, 0x07, (byte)'s', (byte)'e', (byte)'r', (byte)'v', (byte)'e', (byte)'r', (byte)'s', 0x0A };
+                int pos = IndexOfBytes(nbt, marker);
+                if (pos < 0 || pos + marker.Length + 4 > nbt.Length) return null;
+
+                int countOffset = pos + marker.Length;
+                int oldCount = (nbt[countOffset] << 24) | (nbt[countOffset + 1] << 16) | (nbt[countOffset + 2] << 8) | nbt[countOffset + 3];
+                if (oldCount < 0 || oldCount > 200) return null;
+
+                using (var ms = new MemoryStream())
+                {
+                    ms.Write(nbt, 0, countOffset);
+                    WriteBigEndianInt(ms, oldCount + 1);
+                    WriteServerCompoundBody(ms, serverName, serverAddress);
+                    ms.Write(nbt, countOffset + 4, nbt.Length - (countOffset + 4));
+                    return ms.ToArray();
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void WriteServerCompoundBody(Stream ms, string name, string ip)
+        {
+            ms.WriteByte(1); WriteNbtUtf(ms, "acceptTextures"); ms.WriteByte(1);
+            ms.WriteByte(1); WriteNbtUtf(ms, "hidden"); ms.WriteByte(0);
+            ms.WriteByte(8); WriteNbtUtf(ms, "ip"); WriteNbtUtf(ms, ip);
+            ms.WriteByte(8); WriteNbtUtf(ms, "name"); WriteNbtUtf(ms, name);
+            ms.WriteByte(0); // TAG_End compound
+        }
+
+        private static void WriteNbtUtf(Stream ms, string s)
+        {
+            byte[] b = Encoding.UTF8.GetBytes(s ?? "");
+            ms.WriteByte((byte)((b.Length >> 8) & 0xFF));
+            ms.WriteByte((byte)(b.Length & 0xFF));
+            ms.Write(b, 0, b.Length);
+        }
+
+        private static void WriteBigEndianInt(Stream ms, int v)
+        {
+            ms.WriteByte((byte)((v >> 24) & 0xFF));
+            ms.WriteByte((byte)((v >> 16) & 0xFF));
+            ms.WriteByte((byte)((v >> 8) & 0xFF));
+            ms.WriteByte((byte)(v & 0xFF));
+        }
+
+        private static int IndexOfBytes(byte[] haystack, byte[] needle)
+        {
+            for (int i = 0; i <= haystack.Length - needle.Length; i++)
+            {
+                bool match = true;
+                for (int j = 0; j < needle.Length; j++)
+                {
+                    if (haystack[i + j] != needle[j]) { match = false; break; }
+                }
+                if (match) return i;
+            }
+            return -1;
+        }
+
+        private async Task DownloadBatchAsync(
+            List<DownloadItem> items,
+            string stageTitle,
+            IProgress<ProgressUpdate> progress,
+            CancellationToken ct,
+            int concurrency = 8)
         {
             int completed = 0;
             int total = items.Count;
+            long totalExpectedBytes = items.Sum(x => Math.Max(0L, x.Size));
+            long downloadedBytes = 0;
+            var sw = Stopwatch.StartNew();
+            long lastReportMs = 0;
+
+            using (var batchCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             using (var sem = new SemaphoreSlim(concurrency))
             {
                 var tasks = items.Select(async item =>
                 {
-                    await sem.WaitAsync(ct).ConfigureAwait(false);
+                    await sem.WaitAsync(batchCts.Token).ConfigureAwait(false);
                     try
                     {
-                        await DownloadSingleWithRetryAsync(item, ct).ConfigureAwait(false);
+                        await DownloadSingleWithMirrorsAndRetryAsync(item, n =>
+                        {
+                            long cur = Interlocked.Add(ref downloadedBytes, n);
+                            long ms = sw.ElapsedMilliseconds;
+                            long prev = Interlocked.Read(ref lastReportMs);
+                            if (ms - prev >= 150 && Interlocked.CompareExchange(ref lastReportMs, ms, prev) == prev)
+                            {
+                                double speed = ms > 150 ? (cur * 1000.0 / ms) : 0;
+                                double eta = (speed > 1024 && totalExpectedBytes > cur) ? (totalExpectedBytes - cur) / speed : -1;
+                                double pct = totalExpectedBytes > 0
+                                    ? Math.Min(99.5, cur * 100.0 / totalExpectedBytes)
+                                    : Math.Min(99.5, Volatile.Read(ref completed) * 100.0 / Math.Max(1, total));
+                                progress?.Report(new ProgressUpdate
+                                {
+                                    StageTitle = stageTitle,
+                                    Detail = string.Format("{0} / {1} · {2}", Volatile.Read(ref completed), total, item.Label),
+                                    Percent = pct,
+                                    SpeedBytesPerSec = speed,
+                                    EtaSeconds = eta
+                                });
+                            }
+                        }, batchCts.Token).ConfigureAwait(false);
+
                         int done = Interlocked.Increment(ref completed);
+                        long curBytes = Interlocked.Read(ref downloadedBytes);
+                        long elapsed = Math.Max(1, sw.ElapsedMilliseconds);
+                        double spd = elapsed > 120 ? (curBytes * 1000.0 / elapsed) : 0;
+                        double etaSec = (spd > 1024 && totalExpectedBytes > curBytes) ? (totalExpectedBytes - curBytes) / spd : -1;
                         progress?.Report(new ProgressUpdate
                         {
                             StageTitle = stageTitle,
                             Detail = string.Format("{0} / {1} · {2}", done, total, item.Label),
-                            Percent = Math.Min(100.0, done * 100.0 / total)
+                            Percent = totalExpectedBytes > 0 ? Math.Min(100.0, curBytes * 100.0 / totalExpectedBytes) : Math.Min(100.0, done * 100.0 / total),
+                            SpeedBytesPerSec = spd,
+                            EtaSeconds = etaSec
                         });
+                    }
+                    catch
+                    {
+                        try { batchCts.Cancel(); } catch { }
+                        throw;
                     }
                     finally
                     {
                         sem.Release();
                     }
                 }).ToArray();
+
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
         }
 
-        private async Task DownloadSingleWithRetryAsync(DownloadItem item, CancellationToken ct)
+        private async Task DownloadSingleWithMirrorsAndRetryAsync(DownloadItem item, Action<int> onBytes, CancellationToken ct)
         {
             Exception lastErr = null;
-            for (int attempt = 1; attempt <= 3; attempt++)
+            foreach (string url in item.Urls)
             {
-                ct.ThrowIfCancellationRequested();
-                try
+                for (int attempt = 1; attempt <= 2; attempt++)
                 {
+                    ct.ThrowIfCancellationRequested();
                     string dir = Path.GetDirectoryName(item.Destination);
                     if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                     string tmp = item.Destination + "." + Guid.NewGuid().ToString("N") + ".part";
                     try
                     {
-                        using (var resp = await http.GetAsync(item.Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                        using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                        using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                         {
                             resp.EnsureSuccessStatusCode();
                             using (var input = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
                             using (var output = File.Create(tmp))
-                                await input.CopyToAsync(output, 65536, ct).ConfigureAwait(false);
+                            {
+                                var buf = new byte[65536];
+                                while (true)
+                                {
+                                    int n = await input.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false);
+                                    if (n == 0) break;
+                                    await output.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
+                                    onBytes?.Invoke(n);
+                                }
+                            }
                         }
 
                         if (!string.IsNullOrWhiteSpace(item.Sha512) && !RuntimeManager.MatchesSha512(tmp, item.Sha512))
@@ -738,27 +1055,56 @@ namespace MajorCraftLauncher.Core
                         if (!string.IsNullOrWhiteSpace(item.Sha1) && !RuntimeManager.MatchesSha1(tmp, item.Sha1))
                             throw new InvalidDataException("SHA-1 не совпал: " + item.Label);
 
-                        if (File.Exists(item.Destination)) File.Replace(tmp, item.Destination, null);
-                        else File.Move(tmp, item.Destination);
+                        LauncherConfig.AtomicMoveFile(tmp, item.Destination);
                         return;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        lastErr = ex;
+                        if (attempt < 2) await Task.Delay(350 * attempt, ct).ConfigureAwait(false);
                     }
                     finally
                     {
                         if (File.Exists(tmp)) try { File.Delete(tmp); } catch { }
                     }
                 }
-                catch (Exception ex) when (!(ex is OperationCanceledException))
-                {
-                    lastErr = ex;
-                    if (attempt < 3) await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
-                }
+                if (item.Urls.Count > 1)
+                    log("[CDN] Переключаемся на резервное зеркало для " + item.Label + "…");
             }
+
             throw new IOException("Не удалось скачать " + item.Label + ": " + (lastErr?.Message ?? "ошибка сети"), lastErr);
         }
 
-        private static void ExtractNatives(IEnumerable<string> jarPaths, string nativesDir)
+        private static async Task<string> GetStringWithCancelAsync(string url, CancellationToken ct)
         {
+            using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+            using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+            {
+                resp.EnsureSuccessStatusCode();
+                return await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
+        }
+
+        private static async Task<byte[]> GetBytesWithCancelAsync(string url, CancellationToken ct)
+        {
+            using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+            using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+            {
+                resp.EnsureSuccessStatusCode();
+                return await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            }
+        }
+
+        private static void ExtractNatives(IEnumerable<string> jarPaths, string nativesDir, bool cleanFirst)
+        {
+            if (cleanFirst && Directory.Exists(nativesDir))
+            {
+                foreach (string f in Directory.GetFiles(nativesDir, "*.dll"))
+                    try { File.Delete(f); } catch { }
+            }
             Directory.CreateDirectory(nativesDir);
+
             foreach (string jar in jarPaths)
             {
                 if (!File.Exists(jar)) continue;
@@ -774,8 +1120,8 @@ namespace MajorCraftLauncher.Core
                             if (entry.FullName.IndexOf("x86/", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                 entry.FullName.IndexOf("arm64/", StringComparison.OrdinalIgnoreCase) >= 0)
                                 continue;
-                            string target = Path.Combine(nativesDir, name);
-                            if (!File.Exists(target) || new FileInfo(target).Length != entry.Length)
+                            string target = LauncherConfig.SafeCombineUnderRoot(nativesDir, name);
+                            if (cleanFirst || !File.Exists(target) || new FileInfo(target).Length != entry.Length)
                             {
                                 try { entry.ExtractToFile(target, true); } catch { }
                             }

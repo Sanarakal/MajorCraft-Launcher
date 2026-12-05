@@ -16,20 +16,23 @@ namespace MajorCraftLauncher.Core
     public sealed class AuthService
     {
         private static readonly HttpClient Http = CreateHttpClient();
-        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
 
         private static HttpClient CreateHttpClient()
         {
             var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/2.0");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/" + UpdaterService.GetCurrentVersionString());
             return client;
         }
+
+        private static JavaScriptSerializer CreateJson() =>
+            new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
 
         public async Task<ActiveAccount> AuthenticateAsync(string authServerUrl, string loginInput, string password, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(loginInput) || string.IsNullOrWhiteSpace(password))
                 throw new InvalidOperationException("Введи никнейм (или e-mail) и пароль.");
 
+            var json = CreateJson();
             string baseUrl = authServerUrl.Trim().TrimEnd('/');
             string clientToken = Guid.NewGuid().ToString("N");
             var payload = new Dictionary<string, object>
@@ -41,14 +44,14 @@ namespace MajorCraftLauncher.Core
                 ["requestUser"] = true
             };
 
-            string body = Json.Serialize(payload);
+            string body = json.Serialize(payload);
             using (var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/authserver/authenticate"))
             {
                 req.Content = new StringContent(body, LauncherConfig.Utf8NoBom, "application/json");
                 using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
                 {
                     string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var dict = Json.DeserializeObject(text) as Dictionary<string, object>;
+                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
                     if (!resp.IsSuccessStatusCode)
                     {
                         string msg = ExtractError(dict, (int)resp.StatusCode);
@@ -87,13 +90,14 @@ namespace MajorCraftLauncher.Core
             if (account == null || string.IsNullOrWhiteSpace(account.AccessToken) || string.IsNullOrWhiteSpace(account.AuthServerUrl))
                 return false;
 
+            var json = CreateJson();
             string baseUrl = account.AuthServerUrl.TrimEnd('/');
             var payload = new Dictionary<string, object>
             {
                 ["accessToken"] = account.AccessToken,
                 ["clientToken"] = account.ClientToken ?? ""
             };
-            string body = Json.Serialize(payload);
+            string body = json.Serialize(payload);
 
             try
             {
@@ -118,7 +122,7 @@ namespace MajorCraftLauncher.Core
                     {
                         if (!resp.IsSuccessStatusCode) return false;
                         string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        var dict = Json.DeserializeObject(text) as Dictionary<string, object>;
+                        var dict = json.DeserializeObject(text) as Dictionary<string, object>;
                         string newToken = GetStr(dict, "accessToken");
                         if (string.IsNullOrWhiteSpace(newToken)) return false;
                         account.AccessToken = newToken;
@@ -134,10 +138,9 @@ namespace MajorCraftLauncher.Core
             }
             catch (HttpRequestException)
             {
-                // Offline/network blip: keep stored session usable if user wants to retry
                 return true;
             }
-            catch (TaskCanceledException)
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested)
             {
                 return true;
             }
@@ -149,6 +152,7 @@ namespace MajorCraftLauncher.Core
                 return;
             try
             {
+                var json = CreateJson();
                 string baseUrl = account.AuthServerUrl.TrimEnd('/');
                 var payload = new Dictionary<string, object>
                 {
@@ -157,7 +161,7 @@ namespace MajorCraftLauncher.Core
                 };
                 using (var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/authserver/invalidate"))
                 {
-                    req.Content = new StringContent(Json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
+                    req.Content = new StringContent(json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
                     using (await Http.SendAsync(req).ConfigureAwait(false)) { }
                 }
             }
@@ -170,50 +174,110 @@ namespace MajorCraftLauncher.Core
                 return;
             try
             {
+                var json = CreateJson();
                 string cleanUuid = account.Uuid.Replace("-", "");
-                string url = account.AuthServerUrl.TrimEnd('/') + "/sessionserver/session/minecraft/profile/" + cleanUuid;
-                string text = await Http.GetStringAsync(url).ConfigureAwait(false);
-                var dict = Json.DeserializeObject(text) as Dictionary<string, object>;
-                if (dict == null || !dict.ContainsKey("properties")) return;
-                var props = dict["properties"] as object[];
-                if (props == null) return;
-                foreach (object item in props)
+                string url = account.AuthServerUrl.TrimEnd('/') + "/sessionserver/session/minecraft/profile/" + cleanUuid + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
                 {
-                    var prop = item as Dictionary<string, object>;
-                    if (GetStr(prop, "name") != "textures") continue;
-                    string b64 = GetStr(prop, "value");
-                    if (string.IsNullOrWhiteSpace(b64)) continue;
-                    string decoded = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
-                    var texRoot = Json.DeserializeObject(decoded) as Dictionary<string, object>;
-                    var textures = texRoot != null && texRoot.ContainsKey("textures") ? texRoot["textures"] as Dictionary<string, object> : null;
-                    var skin = textures != null && textures.ContainsKey("SKIN") ? textures["SKIN"] as Dictionary<string, object> : null;
-                    if (skin != null)
+                    if (!resp.IsSuccessStatusCode) return;
+                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    if (dict == null || !dict.ContainsKey("properties")) return;
+                    var props = dict["properties"] as object[];
+                    if (props == null) return;
+                    foreach (object item in props)
                     {
-                        account.SkinUrl = GetStr(skin, "url");
-                        var meta = skin.ContainsKey("metadata") ? skin["metadata"] as Dictionary<string, object> : null;
-                        account.SkinModel = GetStr(meta, "model") ?? "classic";
+                        var prop = item as Dictionary<string, object>;
+                        if (GetStr(prop, "name") != "textures") continue;
+                        string b64 = GetStr(prop, "value");
+                        if (string.IsNullOrWhiteSpace(b64)) continue;
+                        string decoded = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+                        var texRoot = json.DeserializeObject(decoded) as Dictionary<string, object>;
+                        var textures = texRoot != null && texRoot.ContainsKey("textures") ? texRoot["textures"] as Dictionary<string, object> : null;
+                        var skin = textures != null && textures.ContainsKey("SKIN") ? textures["SKIN"] as Dictionary<string, object> : null;
+                        if (skin != null)
+                        {
+                            account.SkinUrl = GetStr(skin, "url");
+                            var meta = skin.ContainsKey("metadata") ? skin["metadata"] as Dictionary<string, object> : null;
+                            account.SkinModel = GetStr(meta, "model") ?? "classic";
+                        }
+                        else
+                        {
+                            account.SkinUrl = null;
+                            account.SkinModel = "classic";
+                        }
+                        var cape = textures != null && textures.ContainsKey("CAPE") ? textures["CAPE"] as Dictionary<string, object> : null;
+                        account.CapeUrl = cape != null ? GetStr(cape, "url") : null;
+                        break;
                     }
-                    break;
                 }
             }
             catch { }
         }
 
-        public async Task<BitmapSource> LoadAvatarHeadAsync(ActiveAccount account, CancellationToken ct = default)
+        public async Task<byte[]> DownloadSkinBytesAsync(ActiveAccount account, bool forceRefresh = false, CancellationToken ct = default)
         {
-            if (account != null && !string.IsNullOrWhiteSpace(account.SkinUrl))
+            if (account == null) return null;
+            if (forceRefresh)
+                await PopulateSkinMetadataAsync(account, ct).ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(account.SkinUrl))
+                return null;
+
+            try
             {
-                try
+                string url = account.SkinUrl;
+                if (forceRefresh)
+                    url += (url.Contains("?") ? "&" : "?") + "t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
                 {
-                    byte[] png = await Http.GetByteArrayAsync(account.SkinUrl).ConfigureAwait(false);
-                    return RenderHeadFromSkinPng(png);
+                    if (!resp.IsSuccessStatusCode) return null;
+                    return await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
                 }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public async Task<byte[]> DownloadCapeBytesAsync(ActiveAccount account, bool forceRefresh = false, CancellationToken ct = default)
+        {
+            if (account == null || string.IsNullOrWhiteSpace(account.CapeUrl))
+                return null;
+
+            try
+            {
+                string url = account.CapeUrl;
+                if (forceRefresh)
+                    url += (url.Contains("?") ? "&" : "?") + "t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode) return null;
+                    return await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public async Task<BitmapSource> LoadAvatarHeadAsync(ActiveAccount account, byte[] preloadedSkinBytes = null, CancellationToken ct = default)
+        {
+            byte[] png = preloadedSkinBytes ?? await DownloadSkinBytesAsync(account, false, ct).ConfigureAwait(false);
+            if (png != null && png.Length > 32)
+            {
+                try { return RenderHeadFromSkinPng(png); }
                 catch { }
             }
             return RenderDefaultSteveHead();
         }
 
-        private static BitmapSource RenderHeadFromSkinPng(byte[] skinBytes)
+        public static BitmapSource RenderHeadFromSkinPng(byte[] skinBytes)
         {
             using (var ms = new MemoryStream(skinBytes))
             using (var src = new Bitmap(ms))
@@ -226,10 +290,7 @@ namespace MajorCraftLauncher.Core
                     g.PixelOffsetMode = PixelOffsetMode.Half;
                     g.Clear(Color.FromArgb(255, 11, 17, 30));
 
-                    // Base head face: (8, 8, 8, 8)
                     g.DrawImage(src, new Rectangle(4, 4, 56, 56), new Rectangle(8 * scale, 8 * scale, 8 * scale, 8 * scale), GraphicsUnit.Pixel);
-
-                    // Overlay hat/hair: (40, 8, 8, 8)
                     if (src.Width >= 48 * scale && src.Height >= 16 * scale)
                     {
                         g.DrawImage(src, new Rectangle(0, 0, 64, 64), new Rectangle(40 * scale, 8 * scale, 8 * scale, 8 * scale), GraphicsUnit.Pixel);
@@ -241,7 +302,6 @@ namespace MajorCraftLauncher.Core
 
         public static BitmapSource RenderDefaultSteveHead()
         {
-            // MajorCraft default officer voxel head (peaked cap + confident smirk)
             using (var head = new Bitmap(64, 64, PixelFormat.Format32bppArgb))
             using (var g = Graphics.FromImage(head))
             {
@@ -254,13 +314,11 @@ namespace MajorCraftLauncher.Core
                 using (var iris = new SolidBrush(Color.FromArgb(255, 74, 43, 24)))
                 using (var mouth = new SolidBrush(Color.FromArgb(255, 156, 90, 68)))
                 {
-                    // Officer peaked cap
                     g.FillRectangle(navy, 0, 0, 64, 10);
                     g.FillRectangle(crimson, 0, 10, 64, 6);
                     g.FillRectangle(gold, 24, 2, 16, 12);
                     g.FillRectangle(gold, 0, 16, 64, 4);
                     g.FillRectangle(visor, 0, 20, 64, 4);
-                    // Eyes & smirk
                     g.FillRectangle(eyeWhite, 8, 32, 8, 8);
                     g.FillRectangle(iris, 16, 32, 8, 8);
                     g.FillRectangle(iris, 40, 32, 8, 8);

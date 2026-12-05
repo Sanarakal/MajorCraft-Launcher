@@ -43,7 +43,7 @@ namespace MajorCraftLauncher.Core
         public static Version GetCurrentVersion()
         {
             var ver = Assembly.GetExecutingAssembly().GetName().Version;
-            if (ver == null) return new Version(2, 1, 0);
+            if (ver == null) return new Version(2, 2, 0);
             return new Version(ver.Major, ver.Minor, Math.Max(0, ver.Build));
         }
 
@@ -94,7 +94,8 @@ namespace MajorCraftLauncher.Core
 
             try
             {
-                using (var resp = await Http.GetAsync(manifestUrl, ct).ConfigureAwait(false))
+                using (var req = new HttpRequestMessage(HttpMethod.Get, manifestUrl))
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode)
                     {
@@ -174,10 +175,12 @@ namespace MajorCraftLauncher.Core
 
             try
             {
-                using (var resp = await Http.GetAsync(update.ResolvedExeUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                using (var req = new HttpRequestMessage(HttpMethod.Get, update.ResolvedExeUrl))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
                     resp.EnsureSuccessStatusCode();
                     long total = resp.Content.Headers.ContentLength ?? update.Manifest.ExeSize ?? 0;
+                    var sw = Stopwatch.StartNew();
                     using (var input = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     using (var output = File.Create(tmpPath))
                     {
@@ -191,12 +194,14 @@ namespace MajorCraftLauncher.Core
                             received += n;
                             if (total > 0)
                             {
+                                double speed = sw.ElapsedMilliseconds > 100 ? (received * 1000.0 / sw.ElapsedMilliseconds) : 0;
                                 double pct = Math.Min(88.0, 5.0 + (received * 83.0 / total));
                                 progress?.Report(new ProgressUpdate
                                 {
                                     StageTitle = "Обновление лаунчера v" + verStr,
                                     Detail = string.Format("{0:F0} / {1:F0} КБ", received / 1024.0, total / 1024.0),
-                                    Percent = pct
+                                    Percent = pct,
+                                    SpeedBytesPerSec = speed
                                 });
                             }
                         }
@@ -210,7 +215,6 @@ namespace MajorCraftLauncher.Core
                     Percent = 92
                 });
 
-                // 1. Validate MZ PE header & file size
                 var info = new FileInfo(tmpPath);
                 if (info.Length < 4096 || (update.Manifest.ExeSize.HasValue && update.Manifest.ExeSize.Value > 0 && info.Length != update.Manifest.ExeSize.Value))
                     throw new InvalidDataException("Размер скачанного обновления не совпадает с манифестом.");
@@ -222,13 +226,10 @@ namespace MajorCraftLauncher.Core
                         throw new InvalidDataException("Скачанный файл не является исполняемым PE-файлом Windows.");
                 }
 
-                // 2. Strict SHA-256 verification
                 if (!RuntimeManager.MatchesSha256(tmpPath, update.Manifest.ExeSha256))
                     throw new InvalidDataException("Контрольная сумма SHA-256 обновления не совпала! Установка отменена.");
 
-                // 3. Authenticode continuity verification:
-                //    If the currently running binary is authenticode-signed by a trusted publisher,
-                //    refuse any unsigned or differently signed update to protect against server compromise.
+                // Authenticode continuity verification (supports seamless SignPath Foundation certificate renewal)
                 string currentExe = GetCurrentExecutablePath();
                 var currentSig = InspectAuthenticode(currentExe);
                 var newSig = InspectAuthenticode(tmpPath);
@@ -236,7 +237,7 @@ namespace MajorCraftLauncher.Core
                 {
                     if (!newSig.IsValid)
                         throw new InvalidDataException("Безопасность: текущий лаунчер подписан (" + currentSig.SignerDisplayName + "), но скачанное обновление не имеет валидной цифровой подписи.");
-                    if (!string.Equals(currentSig.SignerSubject, newSig.SignerSubject, StringComparison.OrdinalIgnoreCase))
+                    if (!AreSignersCompatible(currentSig, newSig))
                         throw new InvalidDataException("Безопасность: издатель цифровой подписи обновления не совпадает с текущим лаунчером.");
                     log?.Invoke("[Updater] Цифровая подпись Authenticode подтверждена: " + newSig.SignerDisplayName);
                 }
@@ -245,8 +246,7 @@ namespace MajorCraftLauncher.Core
                     log?.Invoke("[Updater] Новая версия подписана: " + newSig.SignerDisplayName);
                 }
 
-                if (File.Exists(readyPath)) File.Delete(readyPath);
-                File.Move(tmpPath, readyPath);
+                LauncherConfig.AtomicMoveFile(tmpPath, readyPath);
                 log?.Invoke("[Updater] Обновление проверено и готово к применению: " + readyPath);
 
                 progress?.Report(new ProgressUpdate
@@ -264,14 +264,25 @@ namespace MajorCraftLauncher.Core
             }
         }
 
+        public static bool AreSignersCompatible(AuthenticodeInfo currentSig, AuthenticodeInfo newSig)
+        {
+            if (currentSig == null || newSig == null || !currentSig.IsValid || !newSig.IsValid) return false;
+            if (string.Equals(currentSig.SignerSubject, newSig.SignerSubject, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrWhiteSpace(currentSig.SignerDisplayName) &&
+                string.Equals(currentSig.SignerDisplayName, newSig.SignerDisplayName, StringComparison.OrdinalIgnoreCase))
+                return true;
+            bool bothSignPath = (currentSig.SignerSubject ?? "").IndexOf("SignPath Foundation", StringComparison.OrdinalIgnoreCase) >= 0
+                && (newSig.SignerSubject ?? "").IndexOf("SignPath Foundation", StringComparison.OrdinalIgnoreCase) >= 0;
+            return bothSignPath;
+        }
+
         public static void LaunchApplyUpdateHelper(string downloadedExePath, bool noRelaunch = false)
         {
             string currentExe = GetCurrentExecutablePath();
             int currentPid = Process.GetCurrentProcess().Id;
-            string args = string.Format("--apply-update {0} \"{1}\"{2}",
-                currentPid,
-                currentExe,
-                noRelaunch ? " --no-relaunch" : "");
+            string args = "--apply-update " + currentPid + " " + GameLauncher.QuoteArgument(currentExe)
+                + (noRelaunch ? " --no-relaunch" : "");
 
             var psi = new ProcessStartInfo(downloadedExePath, args)
             {
@@ -281,10 +292,17 @@ namespace MajorCraftLauncher.Core
             Process.Start(psi);
         }
 
-        /// <summary>
-        /// Handles --apply-update and --cleanup-update CLI flags before WPF UI / single-instance mutex startup.
-        /// Returns true if the process handled a helper command and should exit immediately.
-        /// </summary>
+        public static string ExtractUpdateFailedMessage(string[] args)
+        {
+            if (args == null) return null;
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "--update-failed", StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1];
+            }
+            return null;
+        }
+
         public static bool TryHandleUpdaterCliArgs(string[] args)
         {
             if (args == null || args.Length == 0) return false;
@@ -312,7 +330,7 @@ namespace MajorCraftLauncher.Core
                 Array.Copy(args, 1, toDelete, 0, toDelete.Length);
                 Task.Run(() =>
                 {
-                    for (int attempt = 0; attempt < 10; attempt++)
+                    for (int attempt = 0; attempt < 12; attempt++)
                     {
                         bool anyLeft = false;
                         foreach (string raw in toDelete)
@@ -338,17 +356,14 @@ namespace MajorCraftLauncher.Core
             string selfPath = GetCurrentExecutablePath();
             string backupPath = targetPath + ".bak";
 
-            // Wait for the old process to exit and release file locks
             if (oldPid > 0 && oldPid != Process.GetCurrentProcess().Id)
             {
                 try
                 {
                     using (var oldProc = Process.GetProcessById(oldPid))
-                    {
                         oldProc.WaitForExit(15000);
-                    }
                 }
-                catch { /* already exited */ }
+                catch { }
             }
 
             string targetDir = Path.GetDirectoryName(targetPath);
@@ -393,10 +408,23 @@ namespace MajorCraftLauncher.Core
 
             if (lastError != null)
             {
-                // Ensure rollback if replacement failed
                 if (movedOriginalToBackup && !File.Exists(targetPath) && File.Exists(backupPath))
                 {
                     try { File.Move(backupPath, targetPath); } catch { }
+                }
+                // Never die silently: relaunch the original executable with visible error banner!
+                if (!noRelaunch && File.Exists(targetPath))
+                {
+                    try
+                    {
+                        string failArgs = "--update-failed " + GameLauncher.QuoteArgument(lastError.Message);
+                        Process.Start(new ProcessStartInfo(targetPath, failArgs)
+                        {
+                            UseShellExecute = false,
+                            WorkingDirectory = targetDir ?? Environment.CurrentDirectory
+                        });
+                    }
+                    catch { }
                 }
                 return;
             }
@@ -405,13 +433,12 @@ namespace MajorCraftLauncher.Core
             {
                 try
                 {
-                    string relaunchArgs = string.Format("--cleanup-update \"{0}\" \"{1}\"", selfPath, backupPath);
-                    var psi = new ProcessStartInfo(targetPath, relaunchArgs)
+                    string relaunchArgs = "--cleanup-update " + GameLauncher.QuoteArgument(selfPath) + " " + GameLauncher.QuoteArgument(backupPath);
+                    Process.Start(new ProcessStartInfo(targetPath, relaunchArgs)
                     {
                         UseShellExecute = false,
                         WorkingDirectory = targetDir ?? Environment.CurrentDirectory
-                    };
-                    Process.Start(psi);
+                    });
                 }
                 catch { }
             }
@@ -445,14 +472,14 @@ namespace MajorCraftLauncher.Core
                 {
                     cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_DATA)),
                     dwUIChoice = 2, // WTD_UI_NONE
-                    fdwRevocationChecks = 0, // WTD_REVOKE_NONE (avoid blocking offline startups)
+                    fdwRevocationChecks = 0, // WTD_REVOKE_NONE (fast & offline-safe)
                     dwUnionChoice = 1, // WTD_CHOICE_FILE
                     pFile = fileInfoPtr,
-                    dwStateAction = 0, // WTD_STATEACTION_IGNORE
-                    dwProvFlags = 0x00000080 | 0x00001000 // REVOCATION_CHECK_NONE | CACHE_ONLY_URL_RETRIEVAL
+                    dwStateAction = 0,
+                    dwProvFlags = 0x00000080 | 0x00001000
                 };
 
-                Guid action = new Guid("{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}"); // WINTRUST_ACTION_GENERIC_VERIFY_V2
+                Guid action = new Guid("{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}");
                 int status = WinVerifyTrust(IntPtr.Zero, ref action, ref data);
                 result.TrustErrorCode = status;
 

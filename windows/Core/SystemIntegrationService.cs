@@ -1,7 +1,14 @@
 using System;
 using System.IO;
+using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace MajorCraftLauncher.Core
@@ -16,12 +23,36 @@ namespace MajorCraftLauncher.Core
     {
         public const string ProtocolScheme = "majorcraft";
 
-        public static void RegisterProtocolHandler(string exePath)
+        private static readonly Regex ProfileIdRegex = new Regex("^[a-zA-Z0-9_-]{1,32}$", RegexOptions.Compiled);
+        private static readonly string[] AllowedActions = new[] { "play", "open", "mods", "settings" };
+
+        private static string GetUserScopedPipeName()
+        {
+            string sid = "local";
+            try { sid = WindowsIdentity.GetCurrent()?.User?.Value ?? "local"; } catch { }
+            return "MajorCraftLauncher_IPC_v2_" + sid;
+        }
+
+        /// <summary>
+        /// Registers majorcraft:// URI handler under HKCU. Never overwrites an already-installed
+        /// %LOCALAPPDATA%\MajorCraft\MajorCraft.exe binding with a temporary Downloads/Temp copy!
+        /// </summary>
+        public static void RegisterProtocolHandler(LauncherConfig config, string exePath, bool forceOverwrite = false)
         {
             if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath)) return;
             try
             {
                 string fullPath = Path.GetFullPath(exePath);
+                if (!forceOverwrite && config != null)
+                {
+                    string installedPath = Path.GetFullPath(GetInstalledExePath(config));
+                    if (!string.Equals(fullPath, installedPath, StringComparison.OrdinalIgnoreCase) && File.Exists(installedPath))
+                    {
+                        // Installed profile binary exists: keep protocol pointed to installed copy
+                        fullPath = installedPath;
+                    }
+                }
+
                 string baseKey = @"Software\Classes\" + ProtocolScheme;
                 using (var root = Registry.CurrentUser.CreateSubKey(baseKey))
                 {
@@ -38,10 +69,7 @@ namespace MajorCraftLauncher.Core
                     cmdKey?.SetValue("", "\"" + fullPath + "\" \"%1\"");
                 }
             }
-            catch
-            {
-                // Best-effort HKCU registration; never crash launcher startup
-            }
+            catch { }
         }
 
         public static ProtocolLaunchRequest ParseProtocolArgs(string[] args)
@@ -49,41 +77,157 @@ namespace MajorCraftLauncher.Core
             if (args == null) return null;
             foreach (string raw in args)
             {
-                if (string.IsNullOrWhiteSpace(raw)) continue;
-                string cleaned = raw.Trim().Trim('"');
-                if (!cleaned.StartsWith(ProtocolScheme + "://", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                try
-                {
-                    var uri = new Uri(cleaned);
-                    string action = (uri.Host ?? "").Trim().ToLowerInvariant();
-                    if (string.IsNullOrEmpty(action)) action = "open";
-
-                    string profileId = null;
-                    string query = (uri.Query ?? "").TrimStart('?');
-                    if (!string.IsNullOrEmpty(query))
-                    {
-                        foreach (string pair in query.Split('&'))
-                        {
-                            int eq = pair.IndexOf('=');
-                            if (eq <= 0) continue;
-                            string k = Uri.UnescapeDataString(pair.Substring(0, eq)).Trim();
-                            string v = Uri.UnescapeDataString(pair.Substring(eq + 1)).Trim();
-                            if (string.Equals(k, "profile", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(v))
-                                profileId = v;
-                        }
-                    }
-
-                    return new ProtocolLaunchRequest
-                    {
-                        Action = action,
-                        ProfileId = profileId
-                    };
-                }
-                catch { }
+                var parsed = ParseProtocolUri(raw);
+                if (parsed != null) return parsed;
             }
             return null;
+        }
+
+        public static ProtocolLaunchRequest ParseProtocolUri(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            string cleaned = raw.Trim().Trim('"');
+            if (!cleaned.StartsWith(ProtocolScheme + "://", StringComparison.OrdinalIgnoreCase))
+                return null;
+            if (cleaned.Length > 256) return null;
+
+            try
+            {
+                var uri = new Uri(cleaned);
+                string action = (uri.Host ?? "").Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(action)) action = "open";
+
+                bool validAction = false;
+                foreach (string allowed in AllowedActions)
+                {
+                    if (string.Equals(action, allowed, StringComparison.Ordinal))
+                    {
+                        validAction = true;
+                        break;
+                    }
+                }
+                if (!validAction) action = "open";
+
+                string profileId = null;
+                string query = (uri.Query ?? "").TrimStart('?');
+                if (!string.IsNullOrEmpty(query))
+                {
+                    foreach (string pair in query.Split('&'))
+                    {
+                        int eq = pair.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string k = Uri.UnescapeDataString(pair.Substring(0, eq)).Trim();
+                        string v = Uri.UnescapeDataString(pair.Substring(eq + 1)).Trim();
+                        if (string.Equals(k, "profile", StringComparison.OrdinalIgnoreCase) && ProfileIdRegex.IsMatch(v))
+                            profileId = v;
+                    }
+                }
+
+                return new ProtocolLaunchRequest
+                {
+                    Action = action,
+                    ProfileId = profileId
+                };
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Forwards a majorcraft:// deep-link from a secondary launch instance into the already running window via user-scoped Named Pipe.
+        /// </summary>
+        public static bool TrySendToRunningInstance(ProtocolLaunchRequest req)
+        {
+            try
+            {
+                string payload = req == null
+                    ? "majorcraft://open"
+                    : "majorcraft://" + req.Action + (string.IsNullOrWhiteSpace(req.ProfileId) ? "" : ("?profile=" + req.ProfileId));
+                using (var client = new NamedPipeClientStream(".", GetUserScopedPipeName(), PipeDirection.Out))
+                {
+                    client.Connect(1500);
+                    byte[] bytes = LauncherConfig.Utf8NoBom.GetBytes(payload);
+                    client.Write(bytes, 0, bytes.Length);
+                    client.Flush();
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Starts a background user-SID-secured Named Pipe listener so majorcraft:// links from world404.ru
+        /// trigger actions even when MajorCraft Launcher is already open or minimized to tray.
+        /// </summary>
+        public static CancellationTokenSource StartSingleInstanceIpcServer(Action<ProtocolLaunchRequest> onRequest)
+        {
+            var cts = new CancellationTokenSource();
+            string pipeName = GetUserScopedPipeName();
+
+            Task.Run(async () =>
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    NamedPipeServerStream server = null;
+                    try
+                    {
+                        var security = new PipeSecurity();
+                        var currentUser = WindowsIdentity.GetCurrent()?.User;
+                        if (currentUser != null)
+                        {
+                            security.AddAccessRule(new PipeAccessRule(
+                                currentUser,
+                                PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance,
+                                AccessControlType.Allow));
+                        }
+
+                        server = new NamedPipeServerStream(
+                            pipeName,
+                            PipeDirection.In,
+                            1,
+                            PipeTransmissionMode.Byte,
+                            PipeOptions.Asynchronous,
+                            1024,
+                            1024,
+                            security);
+
+                        var waitTask = Task.Factory.FromAsync(server.BeginWaitForConnection, server.EndWaitForConnection, null);
+                        var cancelTcs = new TaskCompletionSource<bool>();
+                        using (cts.Token.Register(() => cancelTcs.TrySetResult(true)))
+                        {
+                            var completed = await Task.WhenAny(waitTask, cancelTcs.Task).ConfigureAwait(false);
+                            if (completed == cancelTcs.Task || cts.IsCancellationRequested)
+                                break;
+                            await waitTask.ConfigureAwait(false);
+                        }
+
+                        byte[] buf = new byte[512];
+                        int read = await server.ReadAsync(buf, 0, buf.Length, cts.Token).ConfigureAwait(false);
+                        if (read > 0)
+                        {
+                            string raw = Encoding.UTF8.GetString(buf, 0, read);
+                            var parsed = ParseProtocolUri(raw) ?? new ProtocolLaunchRequest { Action = "open" };
+                            onRequest?.Invoke(parsed);
+                        }
+                    }
+                    catch
+                    {
+                        if (!cts.IsCancellationRequested)
+                            await Task.Delay(400).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        try { server?.Dispose(); } catch { }
+                    }
+                }
+            });
+
+            return cts;
         }
 
         public static string GetInstalledExePath(LauncherConfig config)
@@ -140,9 +284,10 @@ namespace MajorCraftLauncher.Core
 
             if (!string.Equals(currentExe, targetExe, StringComparison.OrdinalIgnoreCase))
             {
-                File.Copy(currentExe, targetExe, true);
+                string tmpCopy = targetExe + ".inst.tmp";
+                File.Copy(currentExe, tmpCopy, true);
+                LauncherConfig.AtomicMoveFile(tmpCopy, targetExe);
 
-                // Also copy companion launcher.json / catalog.json if present alongside portable exe
                 string srcDir = Path.GetDirectoryName(currentExe) ?? "";
                 foreach (string extra in new[] { "launcher.json", "catalog.json" })
                 {
@@ -155,7 +300,7 @@ namespace MajorCraftLauncher.Core
                 }
             }
 
-            RegisterProtocolHandler(targetExe);
+            RegisterProtocolHandler(config, targetExe, forceOverwrite: true);
 
             if (createDesktopShortcut)
             {
