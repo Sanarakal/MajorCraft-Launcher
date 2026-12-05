@@ -1,0 +1,43 @@
+name: Bug Report / Сообщить об ошибке
+description: Report a crash, launch error, or UI bug in MajorCraft Launcher
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue! You can write in **English or Russian**.
+        If the game crashed, please attach the sanitized ZIP archive from **Settings -> Save ZIP Diagnostics** (tokens and user paths are automatically redacted).
+  - type: input
+    id: version
+    attributes:
+      label: Launcher version / Версия лаунчера
+      placeholder: e.g. 2.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Windows version / Версия Windows
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU & RAM / Видеокарта и ОЗУ
+      placeholder: e.g. NVIDIA RTX 3060 / 16 GB RAM
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce / Описание проблемы и шаги
+      placeholder: Describe what you did and what happened instead...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log snippet (optional) / Фрагмент лога (по желанию)
+      render: text

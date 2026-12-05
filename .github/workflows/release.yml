@@ -111,18 +111,80 @@ jobs:
             throw 'Missing RFC3161 timestamp certificate on signed executable.'
           }
 
-      - name: Package final release artifacts (EXE + ZIP + SHA256SUMS.txt)
+      - name: Compile per-user MajorCraft-Setup.exe (Inno Setup)
+        id: inno
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $cand = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+            if (Test-Path -LiteralPath $cand) { $iscc = Get-Item -LiteralPath $cand }
+          }
+          if (-not $iscc) {
+            'has_installer=false' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            return
+          }
+          $ver = '${{ steps.meta.outputs.version }}'
+          $exePath = if ('${{ steps.meta.outputs.do_sign }}' -eq 'true') {
+            (Get-ChildItem -Path './signed-output' -Recurse -Filter 'MajorCraft.exe' | Select-Object -First 1).FullName
+          } else {
+            (Resolve-Path -LiteralPath 'windows\bin\Release\MajorCraft.exe').Path
+          }
+          $cfgDir = (Resolve-Path -LiteralPath 'config').Path
+          $innoOut = Join-Path (Get-Location).Path 'inno-unsigned'
+          New-Item -ItemType Directory -Force -Path $innoOut | Out-Null
+          $iss = (Resolve-Path -LiteralPath 'windows\installer\MajorCraft.iss').Path
+          & $iscc.FullName "/DAppVersion=$ver" "/DSignedExe=$exePath" "/DConfigDir=$cfgDir" "/DOutputDir=$innoOut" $iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          'has_installer=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload unsigned installer for SignPath (Stage 2)
+        id: upload_unsigned_setup
+        if: steps.inno.outputs.has_installer == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: majorcraft-unsigned-setup-${{ steps.meta.outputs.version }}
+          path: inno-unsigned/MajorCraft-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Submit installer signing request to SignPath Foundation (Stage 2)
+        if: steps.meta.outputs.do_sign == 'true' && steps.inno.outputs.has_installer == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ secrets.SIGNPATH_ORG_ID }}'
+          project-slug: 'majorcraft-launcher'
+          signing-policy-slug: 'release-signing'
+          github-artifact-id: '${{ steps.upload_unsigned_setup.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: './signed-setup'
+
+      - name: Package final release artifacts (EXE + Setup + ZIP + SHA256SUMS.txt)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ steps.meta.outputs.version }}'
           $outDir = Join-Path (Get-Location).Path 'release-dist'
           if ('${{ steps.meta.outputs.do_sign }}' -eq 'true') {
             $signedExe = (Get-ChildItem -Path './signed-output' -Recurse -Filter 'MajorCraft.exe' | Select-Object -First 1).FullName
-            & .\windows\Build-WindowsLauncher.ps1 -Version '${{ steps.meta.outputs.version }}' -SignedExePath $signedExe -OutputDir $outDir
+            & .\windows\Build-WindowsLauncher.ps1 -Version $ver -SignedExePath $signedExe -OutputDir $outDir
           } else {
-            & .\windows\Build-WindowsLauncher.ps1 -Version '${{ steps.meta.outputs.version }}' -SignedExePath 'windows\bin\Release\MajorCraft.exe' -OutputDir $outDir
+            & .\windows\Build-WindowsLauncher.ps1 -Version $ver -SignedExePath 'windows\bin\Release\MajorCraft.exe' -OutputDir $outDir
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ('${{ steps.inno.outputs.has_installer }}' -eq 'true') {
+            $setupSrc = if ('${{ steps.meta.outputs.do_sign }}' -eq 'true') {
+              (Get-ChildItem -Path './signed-setup' -Recurse -Filter 'MajorCraft-Setup-*.exe' | Select-Object -First 1).FullName
+            } else {
+              (Get-ChildItem -Path './inno-unsigned' -Recurse -Filter 'MajorCraft-Setup-*.exe' | Select-Object -First 1).FullName
+            }
+            $setupName = "MajorCraft-Setup-$ver.exe"
+            $setupDst = Join-Path $outDir $setupName
+            Copy-Item -LiteralPath $setupSrc -Destination $setupDst -Force
+            $setupHash = (Get-FileHash -LiteralPath $setupDst -Algorithm SHA256).Hash.ToLowerInvariant()
+            [IO.File]::AppendAllText((Join-Path $outDir 'SHA256SUMS.txt'), "$setupHash  $setupName`n", (New-Object System.Text.UTF8Encoding($false)))
+          }
 
       - name: Upload final release bundle artifact
         uses: actions/upload-artifact@v4
@@ -143,26 +205,37 @@ jobs:
           $signedNote = if ('${{ steps.meta.outputs.do_sign }}' -eq 'true') {
             'Free code signing provided by SignPath.io, certificate by SignPath Foundation.'
           } else {
-            'Unsigned OSS build (SignPath Foundation signing activates automatically once approved).'
+            'Deterministic open-source GitHub Actions build — verify downloads against `SHA256SUMS.txt`.'
           }
-          $notesLines = @(
-            "## МайорКрафт Windows Launcher v$ver",
-            "",
-            "- Самообновление с проверкой SHA-256 и цифровой подписи Authenticode (WinVerifyTrust).",
-            "- Регистрация протокола majorcraft:// и установка ярлыка в профиль в 1 клик.",
-            "- Умный анализатор крашей с автоматическим скрытием токенов.",
-            "- Загрузка authlib-injector 1.2.8 по SHA-256 (без вшитых сторонних JAR).",
-            "",
-            $signedNote
-          )
+          $changelogSection = ''
+          if (Test-Path -LiteralPath 'CHANGELOG.md' -PathType Leaf) {
+            $clRaw = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
+            $escapedVer = [regex]::Escape($ver)
+            $m = [regex]::Match($clRaw, "(?ms)^## \[$escapedVer\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)")
+            if ($m.Success) {
+              $changelogSection = $m.Groups[1].Value.Trim()
+            }
+          }
+          if (-not [string]::IsNullOrWhiteSpace($changelogSection)) {
+            $notesContent = "## MajorCraft Windows Launcher v$ver`n`n$changelogSection`n`n---`n$signedNote`n"
+          } else {
+            $notesLines = @(
+              "## MajorCraft Windows Launcher v$ver",
+              "",
+              "- Native Dark Glass Fluent 2.0 UI (Windows 11 Mica Alt, Snap Layouts, adaptive layout).",
+              "- Interactive 3D Skin & Cape Viewer (Viewport3D) + multi-account support.",
+              "- Native DXGI GPU detection, Iris shader presets, and laptop discrete GPU preference.",
+              "- Dual-Mirror CDN with HTTP Range resume and SHA-256 verification (mods, shaders, Temurin JRE 21).",
+              "- Per-user Inno Setup installer (`MajorCraft-Setup-$ver.exe`), Tray, Discord RPC, and redacted ZIP diagnostics.",
+              "",
+              $signedNote
+            )
+            $notesContent = ($notesLines -join "`n") + "`n"
+          }
           $notesFile = 'release-notes.md'
-          [IO.File]::WriteAllText($notesFile, ($notesLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+          [IO.File]::WriteAllText($notesFile, $notesContent, (New-Object System.Text.UTF8Encoding($false)))
 
-          $files = @(
-            "release-dist\MajorCraft-$ver.exe",
-            "release-dist\MajorCraft-Windows.zip",
-            "release-dist\SHA256SUMS.txt"
-          )
+          $files = @(Get-ChildItem -Path 'release-dist' -File | ForEach-Object { $_.FullName })
 
           $ErrorActionPreference = 'Continue'
           & gh release view $tag *> $null

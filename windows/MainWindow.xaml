@@ -1,30 +1,39 @@
 <Window x:Class="MajorCraftLauncher.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:controls="clr-namespace:MajorCraftLauncher.Controls"
         Title="МайорКрафт — Лаунчер"
-        Width="1080" Height="680"
-        MinWidth="960" MinHeight="620"
+        Width="1180" Height="720"
+        MinWidth="980" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
-        AllowsTransparency="True"
+        AllowsTransparency="False"
+        ResizeMode="CanResize"
         Background="Transparent"
-        ResizeMode="CanMinimize"
-        FontFamily="Segoe UI">
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="ClearType"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
 
-    <Border Background="{StaticResource BgBrush}" CornerRadius="16" BorderBrush="#3894A3B8" BorderThickness="1" Margin="8">
-        <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="22" ShadowDepth="6" Opacity="0.65"/>
-        </Border.Effect>
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="46"
+                            ResizeBorderThickness="6"
+                            CornerRadius="0"
+                            GlassFrameThickness="-1"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
 
+    <!-- Root Shell (translucent over Win11 Mica Alt when active; solid obsidian #070B14 fallback on Win10) -->
+    <Border x:Name="RootShellBorder" Background="#FF070B14" BorderBrush="#2694A3B8" BorderThickness="1">
         <Grid ClipToBounds="True">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="64"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="74"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-            <!-- Ambient Radial Glows matching website body CSS -->
-            <Canvas Grid.RowSpan="2" IsHitTestVisible="False">
-                <Ellipse Width="640" Height="360" Canvas.Left="-140" Canvas.Top="-120" Opacity="0.22">
+            <!-- Ambient Brand Glows -->
+            <Canvas Grid.ColumnSpan="2" IsHitTestVisible="False">
+                <Ellipse Width="700" Height="380" Canvas.Left="-120" Canvas.Top="-130" Opacity="0.20">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop Color="#8B5CF6" Offset="0"/>
@@ -32,7 +41,7 @@
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
-                <Ellipse Width="580" Height="340" Canvas.Left="620" Canvas.Top="-110" Opacity="0.18">
+                <Ellipse Width="640" Height="360" Canvas.Left="640" Canvas.Top="-120" Opacity="0.16">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop Color="#FF6B2B" Offset="0"/>
@@ -42,583 +51,803 @@
                 </Ellipse>
             </Canvas>
 
-            <!-- ==================== TOP NAVBAR ==================== -->
-            <Border Grid.Row="0" Background="#DC070B14" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" CornerRadius="16,16,0,0" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-                <Grid Margin="20,0,14,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+            <!-- ==================== LEFT NAVIGATION RAIL ==================== -->
+            <Border Grid.Column="0" Background="{StaticResource GlassRailBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                    <!-- Brand Logo (Voxel Head of Major Maksimov + МайорКрафт) -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="38" Height="38" CornerRadius="10" Margin="0,0,11,0" ClipToBounds="True">
-                            <Image Source="pack://application:,,,/Assets/brand-icon.png" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                        </Border>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="Майор" FontSize="20" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}"/>
-                            <TextBlock Text="Крафт" FontSize="20" FontWeight="ExtraBold" Foreground="{StaticResource BrandAccentGrad}"/>
-                        </StackPanel>
-                    </StackPanel>
+                    <!-- Brand Emblem -->
+                    <Border Grid.Row="0" Width="44" Height="44" CornerRadius="12" Margin="0,14,0,16"
+                            BorderBrush="#66FF6B2B" BorderThickness="1.2" ClipToBounds="True"
+                            Cursor="Hand" shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            MouseLeftButtonUp="BrandLogo_Click" ToolTip="МайорКрафт · world404.ru">
+                        <Image Source="pack://application:,,,/Assets/brand-icon.png" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
 
-                    <!-- Navigation Tabs -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <RadioButton x:Name="NavHome" Content="Главная" Style="{StaticResource NavTabStyle}" IsChecked="True" Checked="NavTab_Checked"/>
-                        <RadioButton x:Name="NavMods" Content="Сборка и моды" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
-                        <RadioButton x:Name="NavSettings" Content="Настройки" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
-                        <RadioButton x:Name="NavConsole" Content="Консоль" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
-                    </StackPanel>
-
-                    <!-- Right Online Pill + Window Controls -->
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="NavOnlinePill" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="99" Padding="11,5" Margin="0,0,10,0" Cursor="Hand" MouseLeftButtonUp="RefreshStatus_Click" ToolTip="Нажми, чтобы обновить статус сервера">
-                            <StackPanel Orientation="Horizontal">
-                                <Ellipse x:Name="NavOnlineDot" Width="8" Height="8" Fill="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                                <TextBlock x:Name="NavOnlineText" Text="Проверяем…" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SoftBrush}" VerticalAlignment="Center"/>
+                    <!-- Primary Navigation Rail Tabs -->
+                    <StackPanel Grid.Row="1" VerticalAlignment="Top">
+                        <RadioButton x:Name="NavHome" Style="{StaticResource RailTabStyle}" IsChecked="True" Checked="NavTab_Checked" ToolTip="Главная и запуск">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Path Data="M3,11 L12,3 L21,11 M5,10 V20 H10 V14 H14 V20 H19 V10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.8" Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Главная" Margin="0,4,0,0" HorizontalAlignment="Center"/>
                             </StackPanel>
-                        </Border>
+                        </RadioButton>
+                        <RadioButton x:Name="NavMods" Style="{StaticResource RailTabStyle}" Checked="NavTab_Checked" ToolTip="Сборка и моды">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Path Data="M12,2 L21,7 L12,12 L3,7 Z M3,12 L12,17 L21,12 M3,17 L12,22 L21,17" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.8" Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Моды" Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavSettings" Style="{StaticResource RailTabStyle}" Checked="NavTab_Checked" ToolTip="Настройки графики, ОЗУ и Java">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Path Data="M12,15 A3,3 0 1,0 12,9 A3,3 0 1,0 12,15 Z M19.4,15 A1.65,1.65 0 0,0 19.73,16.82 L19.79,16.88 A2,2 0 1,1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0,0 15.08,19.32 A1.65,1.65 0 0,0 14.08,20.83 V21 A2,2 0 1,1 10.08,21 V20.91 A1.65,1.65 0 0,0 9,19.4 A1.65,1.65 0 0,0 7.18,19.73 L7.12,19.79 A2,2 0 1,1 4.29,16.96 L4.35,16.9 A1.65,1.65 0 0,0 4.68,15.08 A1.65,1.65 0 0,0 3.17,14.08 H3 A2,2 0 1,1 3,10.08 H3.09 A1.65,1.65 0 0,0 4.6,9 A1.65,1.65 0 0,0 4.27,7.18 L4.21,7.12 A2,2 0 1,1 7.04,4.29 L7.1,4.35 A1.65,1.65 0 0,0 8.92,4.68 H9 A1.65,1.65 0 0,0 10,3.17 V3 A2,2 0 1,1 14,3 V3.09 A1.65,1.65 0 0,0 15,4.6 A1.65,1.65 0 0,0 16.82,4.27 L16.88,4.21 A2,2 0 1,1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0,0 19.32,8.92 V9 A1.65,1.65 0 0,0 20.83,10 H21 A2,2 0 1,1 21,14 H20.91 A1.65,1.65 0 0,0 19.4,15 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.7" Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Опции" Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavConsole" Style="{StaticResource RailTabStyle}" Checked="NavTab_Checked" ToolTip="Консоль и диагностика">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Path Data="M4,5 H20 V19 H4 Z M7,10 L10,12.5 L7,15 M12,15 H16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.8" Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Консоль" Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
 
-                        <Button ToolTip="Открыть сайт world404.ru" Style="{StaticResource WinCtrlBtn}" Margin="0,0,4,0" Click="OpenWebsite_Click">
+                    <!-- Bottom Rail Utilities -->
+                    <StackPanel Grid.Row="2" HorizontalAlignment="Center" Margin="0,0,0,14">
+                        <Border x:Name="RailUpdateDot" Visibility="Collapsed" Width="38" Height="38" CornerRadius="10" Background="#28FF6B2B" BorderBrush="#88FF6B2B" BorderThickness="1" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonUp="CheckUpdates_MouseUp" ToolTip="Доступно обновление лаунчера!">
+                            <TextBlock Text="↑" FontSize="16" FontWeight="ExtraBold" Foreground="#FDBA74" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <Button ToolTip="Открыть портал world404.ru" Style="{StaticResource WinCtrlBtn}" Width="40" Height="40" Click="OpenWebsite_Click">
                             <Path Data="M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 M2,12 L22,12 M12,2 C14.8,5 16,8.5 16,12 C16,15.5 14.8,19 12,22 C9.2,19 8,15.5 8,12 C8,8.5 9.2,5 12,2 Z"
-                                  Stroke="#94A3B8" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform"/>
+                                  Stroke="#94A3B8" StrokeThickness="1.7" Width="17" Height="17" Stretch="Uniform"/>
                         </Button>
-                        <Button Content="—" ToolTip="Свернуть" Style="{StaticResource WinCtrlBtn}" Margin="0,0,2,0" Click="Minimize_Click"/>
-                        <Button Content="✕" ToolTip="Закрыть" Style="{StaticResource WinCtrlBtn}" Click="Close_Click"/>
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- ==================== BODY VIEWS ==================== -->
-            <Grid Grid.Row="1" Margin="22,18,22,20">
+            <!-- ==================== RIGHT WORKSPACE (TOP BAR + CONTENT) ==================== -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="46"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
 
-                <!-- ========== TAB 1: HOME ========== -->
-                <Grid x:Name="ViewHome" Visibility="Visible">
+                <!-- TOP TRANSPARENT CAPTION BAR (Native WindowChrome Drag + Snap Layouts) -->
+                <Grid Grid.Row="0" Margin="18,0,10,0">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="20"/>
-                        <ColumnDefinition Width="312"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- LEFT MAIN COLUMN -->
-                    <Grid Grid.Column="0">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="14"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+                    <!-- Brand Title + Server Profile Selector -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Майор" FontSize="17" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Крафт" FontSize="17" FontWeight="ExtraBold" Foreground="{StaticResource BrandAccentGrad}" VerticalAlignment="Center"/>
+                        <Border Width="1" Height="16" Background="{StaticResource LineStrongBrush}" Margin="12,0"/>
+                        <ComboBox x:Name="ProfileSelectorCombo" Style="{StaticResource DarkComboBox}" MinWidth="168" Padding="10,4,26,4" FontSize="12"
+                                  shell:WindowChrome.IsHitTestVisibleInChrome="True" SelectionChanged="ProfileSelector_SelectionChanged" ToolTip="Выбор сервера из каталога world404.ru"/>
+                    </StackPanel>
 
-                        <!-- TOP ACTION BANNERS (Update + Profile Install) -->
-                        <StackPanel Grid.Row="0">
-                            <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="#248B5CF6" BorderBrush="#88A855F7" BorderThickness="1" CornerRadius="11" Padding="12,9" Margin="0,0,0,10">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-                                        <TextBlock x:Name="UpdateBannerTitle" Text="Доступно обновление лаунчера" FontSize="12.5" FontWeight="ExtraBold" Foreground="White"/>
-                                        <TextBlock x:Name="UpdateBannerNotes" Text="" FontSize="11.5" Foreground="#DDD6FE" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button x:Name="UpdateNowBtn" Content="Обновить" Style="{StaticResource BtnOrange}" FontSize="12" Padding="14,6" Click="UpdateNow_Click"/>
-                                        <Button x:Name="DismissUpdateBtn" Content="✕" Style="{StaticResource WinCtrlBtn}" Width="28" Height="28" Margin="6,0,0,0" ToolTip="Скрыть напоминание" Click="DismissUpdate_Click"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <Border x:Name="InstallPromptBanner" Visibility="Collapsed" Background="#1C38BDF8" BorderBrush="#6638BDF8" BorderThickness="1" CornerRadius="11" Padding="12,8" Margin="0,0,0,10">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-                                        <TextBlock Text="Установи лаунчер в профиль Windows в 1 клик" FontSize="12.5" FontWeight="Bold" Foreground="White"/>
-                                        <TextBlock Text="Создаст ярлык на рабочем столе и включит запуск с сайта world404.ru по majorcraft://" FontSize="11.5" Foreground="#BAE6FD" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button x:Name="InstallProfileBtn" Content="Создать ярлык" Style="{StaticResource BtnViolet}" FontSize="12" Padding="12,6" Click="InstallToProfile_Click"/>
-                                        <Button x:Name="DismissInstallPromptBtn" Content="✕" Style="{StaticResource WinCtrlBtn}" Width="28" Height="28" Margin="6,0,0,0" ToolTip="Больше не предлагать" Click="DismissInstallPrompt_Click"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </StackPanel>
-
-                        <!-- HERO SERVER CARD (Mr. M + Майор Максимов HiTech Workshop) -->
-                        <Border Grid.Row="1" CornerRadius="16" BorderBrush="#488B5CF6" BorderThickness="1">
-                            <Border.Background>
-                                <ImageBrush ImageSource="pack://application:,,,/Assets/server-hitech.jpg" Stretch="UniformToFill" AlignmentX="Right" AlignmentY="Center" Opacity="0.96"/>
-                            </Border.Background>
-                            <Grid>
-                                <!-- Cinematic Website Overlay Gradient (keeps left text crisp while showcasing Mr. M & Maksimov on the right) -->
-                                <Border CornerRadius="15">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                            <GradientStop Color="#F4070B14" Offset="0"/>
-                                            <GradientStop Color="#CC0B1221" Offset="0.44"/>
-                                            <GradientStop Color="#3A0B1221" Offset="0.68"/>
-                                            <GradientStop Color="#10070B14" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                                <Border CornerRadius="15">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0.5,1" EndPoint="0.5,0">
-                                            <GradientStop Color="#EA070B14" Offset="0"/>
-                                            <GradientStop Color="#44070B14" Offset="0.34"/>
-                                            <GradientStop Color="#00070B14" Offset="0.68"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-
-                                <!-- Content -->
-                                <Grid Margin="26,22,26,22">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-
-                                    <!-- Top Badges -->
-                                    <StackPanel Grid.Row="0" Orientation="Horizontal">
-                                        <Border Background="#CC070B14" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="7" Padding="10,4" Margin="0,0,8,0">
-                                            <TextBlock x:Name="BadgeMcVersion" Text="1.21.1 Fabric" FontSize="11.5" FontWeight="Bold" Foreground="White"/>
-                                        </Border>
-                                        <Border Background="#CC0D9488" CornerRadius="7" Padding="10,4" Margin="0,0,8,0">
-                                            <TextBlock Text="Кроссплей ПК + Android" FontSize="11.5" FontWeight="Bold" Foreground="White"/>
-                                        </Border>
-                                        <Border Background="#388B5CF6" BorderBrush="#668B5CF6" BorderThickness="1" CornerRadius="7" Padding="10,4">
-                                            <TextBlock x:Name="BadgePackVersion" Text="Сборка 0.1.0" FontSize="11.5" FontWeight="Bold" Foreground="#DDD6FE"/>
-                                        </Border>
-                                    </StackPanel>
-
-                                    <!-- Title & Description -->
-                                    <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,10,220,10">
-                                        <TextBlock x:Name="HeroProfileName" Text="Лёгкий HiTech" FontSize="34" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}"/>
-                                        <TextBlock x:Name="HeroProfileDesc"
-                                                   Text="Индустриальное выживание на Fabric 1.21.1 с Tech Reborn. Собери генератор, запитай дробилку и построй автоматизированную фабрику с ПК или Android."
-                                                   TextWrapping="Wrap" FontSize="13.5" LineHeight="21" Foreground="{StaticResource SoftBrush}" Margin="0,8,0,0"/>
-
-                                        <!-- Telemetry Chips -->
-                                        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                                            <Border Background="#CC11192B" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" CornerRadius="8" Padding="11,6" Margin="0,0,8,0" Cursor="Hand" MouseLeftButtonUp="CopyIp_Click" ToolTip="Нажми, чтобы скопировать IP">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="IP: " FontSize="12.5" Foreground="{StaticResource MutedBrush}"/>
-                                                    <TextBlock x:Name="HeroIpText" Text="world404.ru:25565" FontSize="12.5" FontWeight="Bold" Foreground="{StaticResource GoldBrush}" FontFamily="Consolas"/>
-                                                </StackPanel>
-                                            </Border>
-                                            <Border Background="#CC11192B" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" CornerRadius="8" Padding="11,6">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="Java 21 · " FontSize="12.5" Foreground="{StaticResource MutedBrush}"/>
-                                                    <TextBlock x:Name="HeroRamText" Text="RAM: Авто" FontSize="12.5" FontWeight="SemiBold" Foreground="#DDD6FE"/>
-                                                </StackPanel>
-                                            </Border>
-                                        </StackPanel>
-                                    </StackPanel>
-
-                                    <!-- Live Progress Section (with Mr. M engineer avatar) -->
-                                    <StackPanel Grid.Row="2">
-                                        <Border x:Name="CrashBanner" Visibility="Collapsed" Background="#F01F1218" BorderBrush="#AAEF4444" BorderThickness="1" CornerRadius="11" Padding="12,10" Margin="0,0,0,10">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                                    <TextBlock x:Name="CrashTitleText" Text="Игра завершилась с ошибкой" FontSize="12.5" FontWeight="ExtraBold" Foreground="#FCA5A5"/>
-                                                    <TextBlock x:Name="CrashAdviceText" Text="" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Button Content="Диагностика" Style="{StaticResource BtnGlass}" FontSize="11.5" Padding="10,6" Margin="0,0,6,0" Click="CopyCrashDiagnosis_Click"/>
-                                                    <Button Content="Консоль" Style="{StaticResource BtnDanger}" FontSize="11.5" Padding="10,6" Margin="0,0,4,0" Click="OpenConsoleFromCrash_Click"/>
-                                                    <Button Content="✕" Style="{StaticResource WinCtrlBtn}" Width="26" Height="26" Click="DismissCrashBanner_Click"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-
-                                        <Border x:Name="ProgressCard" Visibility="Collapsed" Background="#EB0C1220" BorderBrush="#6638BDF8" BorderThickness="1" CornerRadius="11" Padding="12,10" Margin="0,0,0,14">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="8" BorderBrush="#9938BDF8" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,11,0" VerticalAlignment="Center">
-                                                    <Image Source="pack://application:,,,/Assets/char-mrm.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                </Border>
-                                                <Grid Grid.Column="1" VerticalAlignment="Center">
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="7"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                    </Grid.RowDefinitions>
-                                                    <Grid Grid.Row="0">
-                                                        <TextBlock x:Name="ProgressStageText" Text="Подготовка…" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Left"/>
-                                                        <TextBlock x:Name="ProgressDetailText" Text="" FontSize="12" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right"/>
-                                                    </Grid>
-                                                    <Border x:Name="ProgressBarTrack" Grid.Row="2" Height="7" CornerRadius="4" Background="#2494A3B8" ClipToBounds="True">
-                                                        <Border x:Name="ProgressFill" HorizontalAlignment="Left" Width="0" CornerRadius="4" Background="{StaticResource ProgressGrad}"/>
-                                                    </Border>
-                                                </Grid>
-                                            </Grid>
-                                        </Border>
-                                    </StackPanel>
-
-                                    <!-- Primary Play Action Row -->
-                                    <Grid Grid.Row="3">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                            <Button x:Name="PlayButton" Style="{StaticResource BtnOrange}" MinWidth="230" Padding="24,13" Click="PlayButton_Click">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock x:Name="PlayButtonIcon" Text="▶" FontSize="14" Margin="0,0,9,0" VerticalAlignment="Center"/>
-                                                    <TextBlock x:Name="PlayButtonText" Text="ИГРАТЬ НА СЕРВЕРЕ" FontSize="14.5" FontWeight="ExtraBold" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </Button>
-
-                                            <Button x:Name="CancelLaunchButton" Content="Отмена" Style="{StaticResource BtnDanger}" Margin="10,0,0,0" Visibility="Collapsed" Click="CancelLaunch_Click"/>
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <Button Content="Папка игры" Style="{StaticResource BtnGlass}" Margin="0,0,8,0" Click="OpenGameFolder_Click"/>
-                                            <Button Content="Моды" Style="{StaticResource BtnGlass}" Click="GoMods_Click"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Grid>
-                            </Grid>
-                        </Border>
-
-                        <!-- TWO BOTTOM INFO CARDS (with Squad Character Portraits) -->
-                        <Grid Grid.Row="3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="14"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Border Grid.Column="0" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="14,13">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Width="48" Height="48" CornerRadius="11" BorderBrush="#88A855F7" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,12,0" VerticalAlignment="Top">
-                                        <Image Source="pack://application:,,,/Assets/char-maksimova.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    </Border>
-                                    <StackPanel Grid.Column="1">
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                                            <Border Width="4" Height="15" CornerRadius="2" Background="{StaticResource OrangeGrad}" Margin="0,0,7,0"/>
-                                            <TextBlock Text="АККАУНТ И СКИНЫ ОТРЯДА" FontSize="11.5" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}"/>
-                                        </StackPanel>
-                                        <TextBlock Text="Единый вход world404.ru и скины Classic/Slim прямо в лаунчере. Примерь форму отряда в кабинете."
-                                                   TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedBrush}" LineHeight="17"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <Border Grid.Column="2" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="14,13">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Width="48" Height="48" CornerRadius="11" BorderBrush="#8838BDF8" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,12,0" VerticalAlignment="Top">
-                                        <Image Source="pack://application:,,,/Assets/char-mrm.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    </Border>
-                                    <StackPanel Grid.Column="1">
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                                            <Border Width="4" Height="15" CornerRadius="2" Background="{StaticResource VioletGrad}" Margin="0,0,7,0"/>
-                                            <TextBlock Text="АВТОУСТАНОВКА MR. M" FontSize="11.5" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}"/>
-                                        </StackPanel>
-                                        <TextBlock Text="Java 21 ZGC, Fabric 0.20.1, Tech Reborn и автоподключение к серверу проверяются по SHA-256."
-                                                   TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedBrush}" LineHeight="17"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </Grid>
-                    </Grid>
-
-                    <!-- RIGHT SIDEBAR (AUTH + MONITORING) -->
-                    <StackPanel Grid.Column="2">
-                        <!-- AUTH / PROFILE CARD -->
-                        <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,14">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,12">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Path Data="M20,21 V19 A4,4 0 0,0 16,15 H8 A4,4 0 0,0 4,19 V21 M16,7 A4,4 0 1,1 8,7 A4,4 0 1,1 16,7 Z"
-                                              Stroke="#A855F7" StrokeThickness="2" Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock x:Name="AuthCardTitle" Text="АВТОРИЗАЦИЯ" FontSize="12.5" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <Border HorizontalAlignment="Right" Width="26" Height="26" CornerRadius="7" BorderBrush="#77A855F7" BorderThickness="1" ClipToBounds="True" ToolTip="Майор Максимова — куратор аккаунтов">
-                                        <Image Source="pack://application:,,,/Assets/char-maksimova.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    </Border>
-                                </Grid>
-
-                                <!-- Logged-out form -->
-                                <StackPanel x:Name="LoginFormPanel">
-                                    <TextBlock Text="Никнейм или e-mail" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5"/>
-                                    <TextBox x:Name="LoginUsernameBox" Style="{StaticResource DarkTextBox}" Margin="0,0,0,10" KeyDown="LoginInput_KeyDown"/>
-
-                                    <TextBlock Text="Пароль от сайта world404.ru" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5"/>
-                                    <Grid Margin="0,0,0,12">
-                                        <PasswordBox x:Name="LoginPasswordBox" Style="{StaticResource DarkPasswordBox}" Padding="12,9,38,9" KeyDown="LoginInput_KeyDown"/>
-                                        <TextBox x:Name="LoginPasswordPlain" Style="{StaticResource DarkTextBox}" Padding="12,9,38,9" Visibility="Collapsed" KeyDown="LoginInput_KeyDown"/>
-                                        <Button x:Name="TogglePasswordBtn" Content="👁" Width="32" Height="32" HorizontalAlignment="Right" Margin="0,0,4,0" Style="{StaticResource WinCtrlBtn}" ToolTip="Показать / скрыть пароль" Click="TogglePassword_Click"/>
-                                    </Grid>
-
-                                    <Button x:Name="LoginSubmitBtn" Content="Войти в аккаунт" Style="{StaticResource BtnViolet}" Click="LoginSubmit_Click"/>
-                                    <TextBlock x:Name="LoginErrorText" Text="" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource DangerBrush}" Margin="0,8,0,0" Visibility="Collapsed"/>
-
-                                    <Grid Margin="0,12,0,0">
-                                        <TextBlock Text="Регистрация" FontSize="12.5" FontWeight="SemiBold" Foreground="#C4B5FD" Cursor="Hand" HorizontalAlignment="Left" MouseLeftButtonUp="OpenRegister_Click"/>
-                                        <TextBlock Text="Личный кабинет" FontSize="12.5" FontWeight="SemiBold" Foreground="#FDBA74" Cursor="Hand" HorizontalAlignment="Right" MouseLeftButtonUp="OpenCabinet_Click"/>
-                                    </Grid>
-                                </StackPanel>
-
-                                <!-- Logged-in mini profile -->
-                                <StackPanel x:Name="LoggedInPanel" Visibility="Collapsed">
-                                    <Grid Margin="0,0,0,14">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Width="54" Height="54" CornerRadius="11" BorderBrush="#758B5CF6" BorderThickness="1.5" Background="{StaticResource BgBrush}" ClipToBounds="True" Margin="0,0,13,0">
-                                            <Image x:Name="ProfileAvatarImg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock x:Name="ProfileUsernameText" Text="Player" FontSize="17" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis"/>
-                                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                                <Ellipse Width="7" Height="7" Fill="{StaticResource EmeraldBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="Аккаунт world404.ru" FontSize="12" FontWeight="SemiBold" Foreground="#86EFAC"/>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="8"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Button Grid.Column="0" Content="Кабинет и скин" Style="{StaticResource BtnViolet}" Padding="10,9" Click="OpenCabinet_Click"/>
-                                        <Button Grid.Column="2" Content="Выйти" Style="{StaticResource BtnGlass}" Padding="12,9" Click="Logout_Click"/>
-                                    </Grid>
-                                </StackPanel>
+                    <!-- Right Online Status Pill + Native-Style Caption Controls -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Border x:Name="NavOnlinePill" Background="#B811192B" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="99" Padding="11,4" Margin="0,0,10,0" Cursor="Hand" MouseLeftButtonUp="RefreshStatus_Click" ToolTip="Нажми, чтобы обновить пинг и онлайн">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="NavOnlineDot" Width="8" Height="8" Fill="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <TextBlock x:Name="NavOnlineText" Text="Проверяем…" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource SoftBrush}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
 
-                        <!-- LIVE MONITORING CARD -->
-                        <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,12">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Path Data="M2,4 H22 V10 H2 Z M2,14 H22 V20 H2 Z M6,7 H6.01 M6,17 H6.01"
-                                              Stroke="#A855F7" StrokeThickness="2" Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="МОНИТОРИНГ" FontSize="12.5" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <Border x:Name="MonitorTotalPill" HorizontalAlignment="Right" Background="#2422C55E" BorderBrush="#5522C55E" BorderThickness="1" CornerRadius="99" Padding="9,3">
-                                        <TextBlock x:Name="MonitorTotalText" Text="— / 24" FontSize="11.5" FontWeight="Bold" Foreground="#86EFAC"/>
-                                    </Border>
-                                </Grid>
+                        <Button ToolTip="Свернуть" Style="{StaticResource WinCtrlBtn}" Margin="0,0,2,0" Click="Minimize_Click">
+                            <Path Data="M2,7 H12" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12" Stretch="None" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Button>
+                        <Button x:Name="MaximizeButton" ToolTip="Развернуть (Windows 11 Snap Layouts)" Style="{StaticResource WinCtrlBtn}" Margin="0,0,2,0" Click="Maximize_Click">
+                            <Path x:Name="MaximizeIconPath" Data="M1.5,1.5 H10.5 V10.5 H1.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" Width="12" Height="12" Stretch="None" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Button>
+                        <Button ToolTip="Закрыть" Style="{StaticResource WinCloseBtn}" Click="Close_Click">
+                            <Path Data="M2,2 L10,10 M10,2 L2,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12" Stretch="None" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
 
-                                <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="11" Padding="12">
-                                    <StackPanel>
+                <!-- ==================== MAIN CONTENT VIEWS ==================== -->
+                <Grid Grid.Row="1" Margin="18,6,18,16">
+
+                    <!-- ========== TAB 1: HOME (CINEMATIC STAGE + 3D SKIN SIDEBAR) ========== -->
+                    <Grid x:Name="ViewHome" Visibility="Visible">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="322"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- CENTER CINEMATIC COLUMN -->
+                        <Grid Grid.Column="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="12"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- ACTION BANNERS (Update / Failed Update / Quick Profile Install) -->
+                            <StackPanel Grid.Row="0">
+                                <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="#288B5CF6" BorderBrush="#88A855F7" BorderThickness="1" CornerRadius="11" Padding="12,8" Margin="0,0,0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                            <TextBlock x:Name="UpdateBannerTitle" Text="Доступно обновление лаунчера" FontSize="12.5" FontWeight="ExtraBold" Foreground="White"/>
+                                            <TextBlock x:Name="UpdateBannerNotes" Text="" FontSize="11.5" Foreground="#DDD6FE" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="UpdateNowBtn" Content="Обновить" Style="{StaticResource BtnOrange}" FontSize="12" Padding="14,6" Click="UpdateNow_Click"/>
+                                            <Button x:Name="DismissUpdateBtn" Content="✕" Style="{StaticResource WinCtrlBtn}" Width="28" Height="28" Margin="6,0,0,0" ToolTip="Скрыть напоминание" Click="DismissUpdate_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border x:Name="InstallPromptBanner" Visibility="Collapsed" Background="#1C38BDF8" BorderBrush="#6638BDF8" BorderThickness="1" CornerRadius="11" Padding="12,8" Margin="0,0,0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                            <TextBlock Text="Установи лаунчер в профиль Windows в 1 клик" FontSize="12" FontWeight="Bold" Foreground="White"/>
+                                            <TextBlock Text="Создаст ярлык на рабочем столе и включит мгновенный запуск с world404.ru по majorcraft://" FontSize="11" Foreground="#BAE6FD" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="Создать ярлык" Style="{StaticResource BtnViolet}" FontSize="11.5" Padding="12,6" Click="InstallToProfile_Click"/>
+                                            <Button Content="✕" Style="{StaticResource WinCtrlBtn}" Width="28" Height="28" Margin="6,0,0,0" ToolTip="Больше не предлагать" Click="DismissInstallPrompt_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- CINEMATIC HERO CARD (with subtle mouse parallax) -->
+                            <Border x:Name="HeroCardBorder" Grid.Row="1" CornerRadius="16" BorderBrush="#488B5CF6" BorderThickness="1" ClipToBounds="True" MouseMove="HeroCard_MouseMove" MouseLeave="HeroCard_MouseLeave">
+                                <Grid ClipToBounds="True">
+                                    <!-- Parallax Background Art -->
+                                    <Image Source="pack://application:,,,/Assets/server-hitech.jpg" Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="-14" RenderOptions.BitmapScalingMode="HighQuality">
+                                        <Image.RenderTransform>
+                                            <TranslateTransform x:Name="HeroParallaxTransform" X="0" Y="0"/>
+                                        </Image.RenderTransform>
+                                    </Image>
+
+                                    <!-- Cinematic Website Overlay Gradients -->
+                                    <Border>
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                                <GradientStop Color="#F4070B14" Offset="0"/>
+                                                <GradientStop Color="#CC0B1221" Offset="0.45"/>
+                                                <GradientStop Color="#380B1221" Offset="0.72"/>
+                                                <GradientStop Color="#12070B14" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+                                    <Border>
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0.5,1" EndPoint="0.5,0">
+                                                <GradientStop Color="#F0070B14" Offset="0"/>
+                                                <GradientStop Color="#50070B14" Offset="0.38"/>
+                                                <GradientStop Color="#00070B14" Offset="0.72"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+
+                                    <!-- Hero Foreground Content -->
+                                    <Grid Margin="24,20,24,20">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+
+                                        <!-- Top Telemetry Badges -->
+                                        <WrapPanel Grid.Row="0" Orientation="Horizontal">
+                                            <Border Background="#CC070B14" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="7" Padding="10,4" Margin="0,0,7,4">
+                                                <TextBlock x:Name="BadgeMcVersion" Text="1.21.1 Fabric" FontSize="11.5" FontWeight="Bold" Foreground="White"/>
+                                            </Border>
+                                            <Border Background="#CC0D9488" CornerRadius="7" Padding="10,4" Margin="0,0,7,4">
+                                                <TextBlock Text="Кроссплей ПК + Android" FontSize="11.5" FontWeight="Bold" Foreground="White"/>
+                                            </Border>
+                                            <Border Background="#388B5CF6" BorderBrush="#668B5CF6" BorderThickness="1" CornerRadius="7" Padding="10,4" Margin="0,0,7,4">
+                                                <TextBlock x:Name="BadgePackVersion" Text="Сборка 0.2.5" FontSize="11.5" FontWeight="Bold" Foreground="#DDD6FE"/>
+                                            </Border>
+                                            <Border x:Name="GpuBadgeBorder" Background="#C011192B" BorderBrush="#5538BDF8" BorderThickness="1" CornerRadius="7" Padding="10,4" Margin="0,0,0,4" ToolTip="Определено через нативный DXGI">
+                                                <TextBlock x:Name="HeroGpuBadgeText" Text="DXGI GPU" FontSize="11" FontWeight="SemiBold" Foreground="#BAE6FD"/>
+                                            </Border>
+                                        </WrapPanel>
+
+                                        <!-- Title & Description -->
+                                        <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Left" MaxWidth="500" Margin="0,8,36,8">
+                                            <TextBlock x:Name="HeroProfileName" Text="Лёгкий HiTech" FontSize="34" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}"/>
+                                            <TextBlock x:Name="HeroProfileDesc"
+                                                       Text="Индустриальное выживание на Fabric 1.21.1 с Tech Reborn, голосовым чатом, картой Xaero, ModernFix и плавными шейдерами Iris."
+                                                       TextWrapping="Wrap" FontSize="13" LineHeight="20" Foreground="{StaticResource SoftBrush}" Margin="0,7,0,0"/>
+
+                                            <!-- Telemetry Chips -->
+                                            <WrapPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                                <Border Background="#CC11192B" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" CornerRadius="8" Padding="10,5" Margin="0,0,8,4" Cursor="Hand" MouseLeftButtonUp="CopyIp_Click" ToolTip="Нажми, чтобы скопировать адрес сервера">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="IP: " FontSize="12" Foreground="{StaticResource MutedBrush}"/>
+                                                        <TextBlock x:Name="HeroIpText" Text="world404.ru:25565" FontSize="12" FontWeight="Bold" Foreground="{StaticResource GoldBrush}" FontFamily="Cascadia Code, Consolas"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Background="#CC11192B" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" CornerRadius="8" Padding="10,5" Margin="0,0,0,4">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="Java 21 ZGC · " FontSize="12" Foreground="{StaticResource MutedBrush}"/>
+                                                        <TextBlock x:Name="HeroRamText" Text="RAM: Авто" FontSize="12" FontWeight="SemiBold" Foreground="#DDD6FE"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </WrapPanel>
+                                        </StackPanel>
+
+                                        <!-- Crash Watchdog Banner & Live Progress Card -->
+                                        <StackPanel Grid.Row="2">
+                                            <Border x:Name="CrashBanner" Visibility="Collapsed" Background="#F41F1218" BorderBrush="#B8EF4444" BorderThickness="1" CornerRadius="11" Padding="12,10" Margin="0,0,0,10">
+                                                <Grid>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
+                                                    <Grid Grid.Row="0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                            <TextBlock x:Name="CrashTitleText" Text="Игра завершилась с ошибкой" FontSize="12.5" FontWeight="ExtraBold" Foreground="#FCA5A5"/>
+                                                            <TextBlock x:Name="CrashAdviceText" Text="" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                                        </StackPanel>
+                                                        <Button Grid.Column="1" Content="✕" Style="{StaticResource WinCtrlBtn}" Width="26" Height="26" VerticalAlignment="Top" Click="DismissCrashBanner_Click"/>
+                                                    </Grid>
+                                                    <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
+                                                        <Button x:Name="CrashSafeShadersBtn" Content="🚀 Без шейдеров и запустить" Style="{StaticResource BtnEmerald}" Margin="0,0,6,0" Visibility="Collapsed" Click="SafeLaunchNoShaders_Click"/>
+                                                        <Button x:Name="CrashSafeG1Btn" Content="⚙ На G1GC и запустить" Style="{StaticResource BtnEmerald}" Margin="0,0,6,0" Visibility="Collapsed" Click="SafeLaunchG1Gc_Click"/>
+                                                        <Button Content="ZIP-отчёт" Style="{StaticResource BtnGlass}" FontSize="11.5" Padding="10,6" Margin="0,0,6,0" Click="SaveDiagnosticsZip_Click"/>
+                                                        <Button Content="Скопировать" Style="{StaticResource BtnGlass}" FontSize="11.5" Padding="10,6" Margin="0,0,6,0" Click="CopyCrashDiagnosis_Click"/>
+                                                        <Button Content="Консоль" Style="{StaticResource BtnDanger}" FontSize="11.5" Padding="10,6" Click="OpenConsoleFromCrash_Click"/>
+                                                    </WrapPanel>
+                                                </Grid>
+                                            </Border>
+
+                                            <Border x:Name="ProgressCard" Visibility="Collapsed" Background="#EE0C1220" BorderBrush="#6638BDF8" BorderThickness="1" CornerRadius="11" Padding="12,10" Margin="0,0,0,12">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Grid.Column="0" Width="36" Height="36" CornerRadius="9" BorderBrush="#9938BDF8" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,11,0" VerticalAlignment="Center">
+                                                        <Image Source="pack://application:,,,/Assets/char-mrm.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    </Border>
+                                                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto"/>
+                                                            <RowDefinition Height="7"/>
+                                                            <RowDefinition Height="Auto"/>
+                                                        </Grid.RowDefinitions>
+                                                        <Grid Grid.Row="0">
+                                                            <TextBlock x:Name="ProgressStageText" Text="Подготовка…" FontSize="12.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Left"/>
+                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                                <TextBlock x:Name="ProgressSpeedText" Text="" FontSize="11.5" FontWeight="SemiBold" Foreground="#7DD3FC" Margin="0,0,10,0"/>
+                                                                <TextBlock x:Name="ProgressDetailText" Text="" FontSize="11.5" Foreground="{StaticResource MutedBrush}"/>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                        <Border x:Name="ProgressBarTrack" Grid.Row="2" Height="7" CornerRadius="4" Background="#2694A3B8" ClipToBounds="True">
+                                                            <Border x:Name="ProgressFill" HorizontalAlignment="Left" Width="0" CornerRadius="4" Background="{StaticResource ProgressGrad}"/>
+                                                        </Border>
+                                                    </Grid>
+                                                </Grid>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- COMMAND DOCK: Primary Play CTA + Graphics Preset Pill + Quick Actions -->
+                                        <Grid Grid.Row="3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="PlayButton" Style="{StaticResource BtnOrange}" MinWidth="198" Padding="18,12" Click="PlayButton_Click">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock x:Name="PlayButtonIcon" Text="▶" FontSize="13.5" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                        <TextBlock x:Name="PlayButtonText" Text="ИГРАТЬ НА СЕРВЕРЕ" FontSize="13.5" FontWeight="ExtraBold" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Button>
+
+                                                <Button x:Name="CancelLaunchButton" Content="Отмена" Style="{StaticResource BtnDanger}" Padding="11,8" Margin="8,0,0,0" Visibility="Collapsed" Click="CancelLaunch_Click"/>
+                                                <Button x:Name="StopGameButton" Content="Стоп" Style="{StaticResource BtnDanger}" Padding="11,8" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="Принудительно закрыть процесс Minecraft" Click="KillGame_Click"/>
+                                            </StackPanel>
+
+                                            <Grid Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="HeroGraphicsPresetCombo" Grid.Column="0" Style="{StaticResource DarkComboBox}" MinWidth="148" MaxWidth="196" Margin="0,0,8,0"
+                                                          SelectionChanged="GraphicsPreset_SelectionChanged" ToolTip="Пресет шейдеров Iris (применяется перед запуском)"/>
+                                                <Button Grid.Column="1" Content="Папка" Style="{StaticResource BtnGlass}" Padding="11,8" Click="OpenGameFolder_Click"/>
+                                            </Grid>
+                                        </Grid>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+
+                            <!-- BOTTOM NEWS / EVENTS FEED (/api/news with graceful fallback) -->
+                            <Grid x:Name="NewsFeedGrid" Grid.Row="3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Fallback cards replaced dynamically when /api/news loads -->
+                                <Border Grid.Column="0" Background="{StaticResource GlassCardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="13,11">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="44" Height="44" CornerRadius="10" BorderBrush="#88A855F7" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,11,0" VerticalAlignment="Top">
+                                            <Image Source="pack://application:,,,/Assets/char-maksimova.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="ЕДИНЫЙ АККАУНТ И СКИНЫ" FontSize="11" FontWeight="ExtraBold" Foreground="#DDD6FE" TextWrapping="Wrap"/>
+                                            <TextBlock Text="3D-просмотр скина прямо в лаунчере, Classic/Slim и форма отряда в кабинете world404.ru." TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource MutedBrush}" LineHeight="16" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border Grid.Column="2" Background="{StaticResource GlassCardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="13,11">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="44" Height="44" CornerRadius="10" BorderBrush="#8838BDF8" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,11,0" VerticalAlignment="Top">
+                                            <Image Source="pack://application:,,,/Assets/char-mrm.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="DUAL-MIRROR CDN И DXGI GPU" FontSize="11" FontWeight="ExtraBold" Foreground="#BAE6FD" TextWrapping="Wrap"/>
+                                            <TextBlock Text="Моды, шейдеры и Java 21 проверяются по SHA-256/512 и работают в РФ без VPN." TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource MutedBrush}" LineHeight="16" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+
+                        <!-- RIGHT GLASS SIDEBAR (3D SKIN PROFILE + MONITORING) -->
+                        <Grid Grid.Column="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="12"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- AUTH / 3D SKIN PROFILE CARD -->
+                            <Border Grid.Row="0" Background="{StaticResource GlassCardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="16,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M20,21 V19 A4,4 0 0,0 16,15 H8 A4,4 0 0,0 4,19 V21 M16,7 A4,4 0 1,1 8,7 A4,4 0 1,1 16,7 Z"
+                                                  Stroke="#A855F7" StrokeThickness="2" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock x:Name="AuthCardTitle" Text="АВТОРИЗАЦИЯ" FontSize="12" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Button x:Name="RefreshSkinBtn" Style="{StaticResource WinCtrlBtn}" Width="26" Height="26" Visibility="Collapsed" ToolTip="Обновить 3D-скин и плащ с world404.ru" Click="RefreshSkin_Click">
+                                                <Path Data="M17.5,8 A6,6 0 1,0 18,13 M17.5,4 V8 H13.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button x:Name="AddAccountBtn" Style="{StaticResource WinCtrlBtn}" Width="26" Height="26" Visibility="Collapsed" ToolTip="Добавить ещё один аккаунт" Click="AddAccount_Click">
+                                                <Path Data="M6,1.5 V10.5 M1.5,6 H10.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" Width="11" Height="11" Stretch="None"/>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Logged-out form -->
+                                    <StackPanel x:Name="LoginFormPanel">
+                                        <TextBlock Text="Никнейм или e-mail" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="LoginUsernameBox" Style="{StaticResource DarkTextBox}" Margin="0,0,0,9" KeyDown="LoginInput_KeyDown"/>
+
+                                        <TextBlock Text="Пароль от сайта world404.ru" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
+                                        <Grid Margin="0,0,0,11">
+                                            <PasswordBox x:Name="LoginPasswordBox" Style="{StaticResource DarkPasswordBox}" Padding="11,8,36,8" KeyDown="LoginInput_KeyDown"/>
+                                            <TextBox x:Name="LoginPasswordPlain" Style="{StaticResource DarkTextBox}" Padding="11,8,36,8" Visibility="Collapsed" KeyDown="LoginInput_KeyDown"/>
+                                            <Button x:Name="TogglePasswordBtn" Width="30" Height="30" HorizontalAlignment="Right" Margin="0,0,4,0" Style="{StaticResource WinCtrlBtn}" ToolTip="Показать / скрыть пароль" Click="TogglePassword_Click">
+                                                <Path x:Name="PasswordEyePath" Data="M2,12 C5,6.5 19,6.5 22,12 C19,17.5 5,17.5 2,12 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform"/>
+                                            </Button>
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button x:Name="LoginSubmitBtn" Grid.Column="0" Content="Войти в аккаунт" Style="{StaticResource BtnViolet}" Click="LoginSubmit_Click"/>
+                                            <Button x:Name="CancelAddAccountBtn" Grid.Column="1" Content="Отмена" Style="{StaticResource BtnGlass}" Margin="6,0,0,0" Visibility="Collapsed" Click="CancelAddAccount_Click"/>
+                                        </Grid>
+                                        <TextBlock x:Name="LoginErrorText" Text="" TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource DangerBrush}" Margin="0,7,0,0" Visibility="Collapsed"/>
+
+                                        <Grid Margin="0,11,0,0">
+                                            <TextBlock Text="Регистрация" FontSize="12" FontWeight="SemiBold" Foreground="#C4B5FD" Cursor="Hand" HorizontalAlignment="Left" MouseLeftButtonUp="OpenRegister_Click"/>
+                                            <TextBlock Text="Личный кабинет" FontSize="12" FontWeight="SemiBold" Foreground="#FDBA74" Cursor="Hand" HorizontalAlignment="Right" MouseLeftButtonUp="OpenCabinet_Click"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <!-- Logged-in 3D Skin Showcase + Multi-Account -->
+                                    <StackPanel x:Name="LoggedInPanel" Visibility="Collapsed">
+                                        <!-- 3D Skin Stage with Neon Podium -->
+                                        <Border Height="178" CornerRadius="12" BorderBrush="#448B5CF6" BorderThickness="1" Margin="0,0,0,10" ClipToBounds="True">
+                                            <Border.Background>
+                                                <RadialGradientBrush Center="0.5,0.78" RadiusX="0.7" RadiusY="0.7">
+                                                    <GradientStop Color="#448B5CF6" Offset="0"/>
+                                                    <GradientStop Color="#22FF6B2B" Offset="0.45"/>
+                                                    <GradientStop Color="#EE090E1B" Offset="1"/>
+                                                </RadialGradientBrush>
+                                            </Border.Background>
+                                            <Grid>
+                                                <!-- Glowing Podium Ring -->
+                                                <Ellipse Width="126" Height="22" VerticalAlignment="Bottom" Margin="0,0,0,10" IsHitTestVisible="False">
+                                                    <Ellipse.Fill>
+                                                        <RadialGradientBrush>
+                                                            <GradientStop Color="#77FF6B2B" Offset="0"/>
+                                                            <GradientStop Color="#388B5CF6" Offset="0.6"/>
+                                                            <GradientStop Color="#00000000" Offset="1"/>
+                                                        </RadialGradientBrush>
+                                                    </Ellipse.Fill>
+                                                </Ellipse>
+                                                <controls:SkinViewer3D x:Name="Skin3DViewer" ToolTip="Потяни мышкой, чтобы покрутить 3D-скин · Двойной клик — сброс"/>
+                                                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Background="#AA070B14" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="6" Padding="6,2" IsHitTestVisible="False">
+                                                    <TextBlock Text="3D · тяни" FontSize="9.5" FontWeight="SemiBold" Foreground="#CBD5E1"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Account Switcher / Username -->
                                         <Grid Margin="0,0,0,10">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <!-- Circular Ring Indicator -->
-                                            <Grid Grid.Column="0" Width="46" Height="46" Margin="0,0,12,0">
-                                                <Ellipse Stroke="#2894A3B8" StrokeThickness="4"/>
-                                                <Path x:Name="MonitorRingArc" Stroke="{StaticResource EmeraldBrush}" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                                <TextBlock x:Name="MonitorRingCount" Text="0" FontSize="13.5" FontWeight="ExtraBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Grid>
+                                            <Border Grid.Column="0" Width="38" Height="38" CornerRadius="9" BorderBrush="#758B5CF6" BorderThickness="1.2" Background="{StaticResource BgBrush}" ClipToBounds="True" Margin="0,0,10,0">
+                                                <Image x:Name="ProfileAvatarImg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                            </Border>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="Лёгкий HiTech" FontSize="14" FontWeight="Bold" Foreground="White"/>
-                                                    <Border Background="#CC0D9488" CornerRadius="5" Padding="6,1" Margin="7,0,0,0" VerticalAlignment="Center">
-                                                        <TextBlock Text="1.21.1" FontSize="10" FontWeight="Bold" Foreground="White"/>
-                                                    </Border>
+                                                <ComboBox x:Name="AccountSwitcherCombo" Style="{StaticResource DarkComboBox}" Padding="9,4,24,4" FontSize="13" FontWeight="Bold"
+                                                          SelectionChanged="AccountSwitcher_SelectionChanged" ToolTip="Переключить сохранённый аккаунт"/>
+                                                <TextBlock x:Name="ProfileUsernameText" Text="Player" FontSize="15" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+                                                <StackPanel Orientation="Horizontal" Margin="2,3,0,0">
+                                                    <Ellipse Width="6" Height="6" Fill="{StaticResource EmeraldBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                                    <TextBlock x:Name="AccountSubLabel" Text="Аккаунт world404.ru" FontSize="11" FontWeight="SemiBold" Foreground="#86EFAC"/>
                                                 </StackPanel>
-                                                <TextBlock x:Name="MonitorStatusLine" Text="Проверяем сервер…" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource EmeraldBrush}" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </Grid>
 
-                                        <!-- Bar -->
-                                        <Border Height="6" CornerRadius="3" Background="#2694A3B8" ClipToBounds="True" Margin="0,0,0,10">
-                                            <Border x:Name="MonitorBarFill" HorizontalAlignment="Left" Width="12" CornerRadius="3" Background="{StaticResource ProgressGrad}"/>
-                                        </Border>
-
-                                        <!-- Online Player Chips -->
-                                        <WrapPanel x:Name="PlayerChipsPanel" Margin="0,0,0,8" Visibility="Collapsed"/>
-
-                                        <Button x:Name="MonitorCopyBtn" Content="IP: world404.ru:25565" Style="{StaticResource BtnGlass}" Padding="10,7" Click="CopyIp_Click"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" Content="Кабинет и скин" Style="{StaticResource BtnViolet}" Padding="10,8" FontSize="12.5" Click="OpenCabinet_Click"/>
+                                            <Button Grid.Column="2" Content="Выйти" Style="{StaticResource BtnGlass}" Padding="12,8" FontSize="12.5" Click="Logout_Click"/>
+                                        </Grid>
                                     </StackPanel>
-                                </Border>
-
-                                <!-- Rex Perimeter Guard Strip -->
-                                <Border x:Name="RexGuardBorder" Margin="0,10,0,0" Background="#1422C55E" BorderBrush="#4822C55E" BorderThickness="1" CornerRadius="10" Padding="9,8">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border x:Name="RexAvatarFrame" Grid.Column="0" Width="32" Height="32" CornerRadius="8" BorderBrush="#8822C55E" BorderThickness="1" ClipToBounds="True" Margin="0,0,9,0">
-                                            <Image Source="pack://application:,,,/Assets/char-rex.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="Рэкс · Дежурство" FontSize="11.5" FontWeight="Bold" Foreground="White"/>
-                                            <TextBlock x:Name="RexStatusLine" Text="Проверяет периметр…" FontSize="11" Foreground="#86EFAC" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </Grid>
-
-                <!-- ========== TAB 2: MODPACK & MODS ========== -->
-                <Grid x:Name="ViewMods" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="14"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <Border Grid.Row="0" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
-                        <Grid>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Width="48" Height="48" CornerRadius="11" BorderBrush="#8838BDF8" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,14,0">
-                                    <Image Source="pack://application:,,,/Assets/char-mrm.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                </Border>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="СБОРКА «ЛЁГКИЙ HITECH»" FontSize="18" FontWeight="ExtraBold" Foreground="White"/>
-                                    <TextBlock x:Name="ModsMetaSummary" Text="Minecraft 1.21.1 · Fabric 0.20.1 · Версия сборки 0.1.0" FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0"/>
                                 </StackPanel>
+                            </Border>
+
+                            <!-- LIVE MONITORING + REX GUARD CARD -->
+                            <Border Grid.Row="2" Background="{StaticResource GlassCardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="16,14" VerticalAlignment="Stretch">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M2,4 H22 V10 H2 Z M2,14 H22 V20 H2 Z M6,7 H6.01 M6,17 H6.01"
+                                                  Stroke="#A855F7" StrokeThickness="2" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock Text="МОНИТОРИНГ" FontSize="12" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <Border x:Name="MonitorTotalBadge" HorizontalAlignment="Right" Background="#2422C55E" BorderBrush="#5522C55E" BorderThickness="1" CornerRadius="99" Padding="8,2">
+                                            <TextBlock x:Name="MonitorTotalText" Text="— / 24" FontSize="11" FontWeight="Bold" Foreground="#86EFAC"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Grid.Row="1" Background="{StaticResource GlassSurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="11" Padding="11" VerticalAlignment="Top">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid Grid.Column="0" Width="44" Height="44" Margin="0,0,11,0">
+                                                    <Ellipse Stroke="#2894A3B8" StrokeThickness="4"/>
+                                                    <Path x:Name="MonitorRingArc" Stroke="{StaticResource EmeraldBrush}" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                    <TextBlock x:Name="MonitorRingCount" Text="0" FontSize="13" FontWeight="ExtraBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Grid>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock x:Name="MonitorServerName" Text="Лёгкий HiTech" FontSize="13.5" FontWeight="Bold" Foreground="White"/>
+                                                        <Border Background="#CC0D9488" CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock x:Name="MonitorMcVersion" Text="1.21.1" FontSize="10" FontWeight="Bold" Foreground="White"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock x:Name="MonitorStatusLine" Text="Проверяем сервер…" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource EmeraldBrush}" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <Border x:Name="MonitorBarTrack" Height="5" CornerRadius="3" Background="#2694A3B8" ClipToBounds="True" Margin="0,0,0,8">
+                                                <Border x:Name="MonitorBarFill" HorizontalAlignment="Left" Width="12" CornerRadius="3" Background="{StaticResource ProgressGrad}"/>
+                                            </Border>
+
+                                            <WrapPanel x:Name="PlayerChipsPanel" Margin="0,0,0,6" Visibility="Collapsed"/>
+                                            <Button x:Name="MonitorCopyBtn" Content="IP: world404.ru:25565" Style="{StaticResource BtnGlass}" Padding="9,6" FontSize="11.5" Click="CopyIp_Click"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border x:Name="RexGuardBorder" Grid.Row="2" Margin="0,10,0,0" Background="#1422C55E" BorderBrush="#4822C55E" BorderThickness="1" CornerRadius="10" Padding="9,7">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="RexAvatarFrame" Grid.Column="0" Width="30" Height="30" CornerRadius="8" BorderBrush="#8822C55E" BorderThickness="1" ClipToBounds="True" Margin="0,0,9,0">
+                                                <Image Source="pack://application:,,,/Assets/char-rex.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="Рэкс · Дежурство" FontSize="11" FontWeight="Bold" Foreground="White"/>
+                                                <TextBlock x:Name="RexStatusLine" Text="Проверяет периметр…" FontSize="10.5" Foreground="#86EFAC" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ========== TAB 2: MODPACK & MODS (SEARCH + CATEGORIES + REPAIR) ========== -->
+                    <Grid x:Name="ViewMods" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="12"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Background="{StaticResource GlassCardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="16">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="44" Height="44" CornerRadius="11" BorderBrush="#8838BDF8" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,13,0">
+                                        <Image Source="pack://application:,,,/Assets/char-mrm.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ModsHeaderTitle" Text="СБОРКА «ЛЁГКИЙ HITECH»" FontSize="16.5" FontWeight="ExtraBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="ModsMetaSummary" Text="Minecraft 1.21.1 · Fabric 0.20.1 · Версия сборки 0.2.5" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button Content="Починить" Style="{StaticResource BtnEmerald}" Padding="11,7" Margin="0,0,6,0" ToolTip="Проверить и восстановить все файлы по SHA-256/512 без потери миров" Click="RepairClient_Click"/>
+                                    <Button Content="Обновить" Style="{StaticResource BtnGlass}" Padding="11,7" Margin="0,0,6,0" Click="RefreshCatalog_Click"/>
+                                    <Button Content=".mrpack" Style="{StaticResource BtnGlass}" Padding="11,7" Margin="0,0,6,0" ToolTip="Сохранить копию сборки .mrpack" Click="ExportMrpack_Click"/>
+                                    <Button Content="Папка mods" Style="{StaticResource BtnViolet}" Padding="12,7" Click="OpenModsFolder_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Search + Category Filters -->
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="240"/>
+                            </Grid.ColumnDefinitions>
+                            <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                                <RadioButton x:Name="ModCatAll" Content="Все" Style="{StaticResource FilterChipStyle}" IsChecked="True" Checked="ModFilter_Changed"/>
+                                <RadioButton x:Name="ModCatContent" Content="Контент" Style="{StaticResource FilterChipStyle}" Checked="ModFilter_Changed"/>
+                                <RadioButton x:Name="ModCatFps" Content="FPS и графика" Style="{StaticResource FilterChipStyle}" Checked="ModFilter_Changed"/>
+                                <RadioButton x:Name="ModCatShaders" Content="Шейдеры" Style="{StaticResource FilterChipStyle}" Checked="ModFilter_Changed"/>
+                                <RadioButton x:Name="ModCatSocial" Content="Карта и чат" Style="{StaticResource FilterChipStyle}" Checked="ModFilter_Changed"/>
+                                <RadioButton x:Name="ModCatUtils" Content="Утилиты" Style="{StaticResource FilterChipStyle}" Checked="ModFilter_Changed"/>
+                            </WrapPanel>
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="ModSearchBox" Style="{StaticResource DarkTextBox}" Padding="30,6,10,6" FontSize="12.5" TextChanged="ModSearch_TextChanged" ToolTip="Поиск по названию или описанию мода"/>
+                                <Path Data="M10.5,3 A7.5,7.5 0 1,0 10.5,18 A7.5,7.5 0 1,0 10.5,3 M16,16 L20.5,20.5" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False"/>
+                                <TextBlock x:Name="ModSearchPlaceholder" Text="Поиск мода…" Foreground="{StaticResource MutedBrush}" FontSize="12" IsHitTestVisible="False" VerticalAlignment="Center" Margin="30,0,0,0"/>
+                            </Grid>
+                        </Grid>
+
+                        <ScrollViewer x:Name="ModsScrollViewer" Grid.Row="4" VerticalScrollBarVisibility="Auto" SizeChanged="ModsScrollViewer_SizeChanged">
+                            <WrapPanel x:Name="ModsCardsPanel" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- ========== TAB 3: SETTINGS ========== -->
+                    <ScrollViewer x:Name="ViewSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="330"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left column: Performance, GPU & Launch -->
+                            <Border Grid.Column="0" Background="{StaticResource GlassCardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="20">
+                                <StackPanel>
+                                    <TextBlock Text="ПРОИЗВОДИТЕЛЬНОСТЬ, ГРАФИКА И ЗАПУСК" FontSize="12.5" FontWeight="ExtraBold" Foreground="White" Margin="0,0,0,14"/>
+
+                                    <!-- RAM with 3-Zone Health Indicator -->
+                                    <Grid Margin="0,0,0,5">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Выделенная память (ОЗУ)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SoftBrush}"/>
+                                            <Border x:Name="RamZonePill" Background="#2422C55E" BorderBrush="#6622C55E" BorderThickness="1" CornerRadius="99" Padding="8,1" Margin="10,0,0,0">
+                                                <TextBlock x:Name="RamZoneText" Text="Оптимально" FontSize="10.5" FontWeight="Bold" Foreground="#86EFAC"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock x:Name="RamValueLabel" Text="Авто (4096 МБ)" FontSize="13" FontWeight="Bold" Foreground="{StaticResource OrangeBrush}" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Slider x:Name="RamSlider" Style="{StaticResource DarkSlider}" Minimum="0" Maximum="8192" TickFrequency="512" IsSnapToTickEnabled="True"
+                                            ValueChanged="RamSlider_ValueChanged" Thumb.DragCompleted="RamSlider_DragCompleted" Margin="0,0,0,3"/>
+                                    <TextBlock x:Name="RamSystemHint" Text="0 = автоматический подбор под твой ПК" FontSize="11.5" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,15"/>
+
+                                    <!-- GPU & Shader Preset Row -->
+                                    <Border Background="{StaticResource GlassSurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="11" Padding="13,10" Margin="0,0,0,15">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="Видеокарта и пресет шейдеров Iris" FontSize="12.5" FontWeight="Bold" Foreground="White"/>
+                                                <TextBlock x:Name="SettingsGpuDescText" Text="Определяем GPU через DXGI…" FontSize="11.5" Foreground="#7DD3FC" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <ComboBox x:Name="SettingsGraphicsPresetCombo" Grid.Column="1" Style="{StaticResource DarkComboBox}" Width="210" SelectionChanged="GraphicsPreset_SelectionChanged"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Modern Toggles -->
+                                    <CheckBox x:Name="AutoConnectCheck" Content="Автоподключение к серверу при запуске" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Click="PreferenceChanged"/>
+                                    <CheckBox x:Name="HighPerfGpuCheck" Content="Высокопроизводительная видеокарта для Java (рекомендуется для ноутбуков)" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Click="PreferenceChanged"/>
+                                    <CheckBox x:Name="UseZgcCheck" Content="Ускоритель Java 21 Generational ZGC (меньше фризов)" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Click="PreferenceChanged"/>
+                                    <CheckBox x:Name="FullscreenCheck" Content="Запускать Minecraft в полноэкранном режиме" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Click="PreferenceChanged"/>
+                                    <CheckBox x:Name="HideOnLaunchCheck" Content="Скрывать лаунчер во время игры" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Click="PreferenceChanged"/>
+                                    <CheckBox x:Name="MinimizeToTrayCheck" Content="Сворачивать в системный трей Windows" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Click="PreferenceChanged"/>
+                                    <CheckBox x:Name="DiscordRpcCheck" Content="Показывать статус игры в Discord (Rich Presence)" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,16" Click="PreferenceChanged"/>
+
+                                    <!-- Window Size -->
+                                    <TextBlock Text="Размер окна Minecraft (если не полный экран)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,13">
+                                        <TextBox x:Name="WinWidthBox" Style="{StaticResource DarkTextBox}" Width="88" Text="1280"/>
+                                        <TextBlock Text="×" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="9,0"/>
+                                        <TextBox x:Name="WinHeightBox" Style="{StaticResource DarkTextBox}" Width="88" Text="720"/>
+                                        <Button Content="Сохранить" Style="{StaticResource BtnGlass}" Margin="10,0,0,0" Click="SaveAdvancedSettings_Click"/>
+                                    </StackPanel>
+
+                                    <!-- Custom Server -->
+                                    <TextBlock Text="Свой адрес сервера (пусто = из каталога world404.ru)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5"/>
+                                    <TextBox x:Name="CustomServerBox" Style="{StaticResource DarkTextBox}" Margin="0,0,0,11"/>
+
+                                    <!-- Custom Java + Browse Button -->
+                                    <TextBlock Text="Путь к своей javaw.exe 21+ x64 (пусто = встроенная Temurin 21)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5"/>
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="CustomJavaBox" Grid.Column="0" Style="{StaticResource DarkTextBox}"/>
+                                        <Button Grid.Column="2" Content="Обзор…" Style="{StaticResource BtnGlass}" Click="BrowseJava_Click"/>
+                                    </Grid>
+
+                                    <Button Content="Применить параметры" Style="{StaticResource BtnViolet}" HorizontalAlignment="Left" Click="SaveAdvancedSettings_Click"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Right column: Storage, Updates & Diagnostics -->
+                            <Border Grid.Column="2" Background="{StaticResource GlassCardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="18" VerticalAlignment="Top">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                        <Border Width="38" Height="38" CornerRadius="9" BorderBrush="#88FACC15" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,10,0">
+                                            <Image Source="pack://application:,,,/Assets/char-maksimov.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="ХРАНИЛИЩЕ И ДИАГНОСТИКА" FontSize="12" FontWeight="ExtraBold" Foreground="White"/>
+                                            <TextBlock Text="Штаб отряда МайорКрафт" FontSize="11" Foreground="{StaticResource MutedBrush}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <TextBlock x:Name="DataDirPathText" Text="%LOCALAPPDATA%\MajorCraft" TextWrapping="Wrap" FontSize="11" FontFamily="Cascadia Code, Consolas" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5"/>
+                                    <TextBlock x:Name="DiskUsageText" Text="Занято на диске: подсчёт…" FontSize="11.5" Foreground="#7DD3FC" Margin="0,0,0,5"/>
+                                    <TextBlock x:Name="LauncherVersionBadgeText" Text="Версия v2.2.0 · Open Source" TextWrapping="Wrap" FontSize="11.5" FontWeight="SemiBold" Foreground="#C4B5FD" Margin="0,0,0,13"/>
+
+                                    <Button Content="Проверить обновления" Style="{StaticResource BtnViolet}" Margin="0,0,0,7" Click="CheckUpdates_Click"/>
+                                    <Button Content="Установить в профиль и ярлык" Style="{StaticResource BtnGlass}" Margin="0,0,0,7" Click="InstallToProfile_Click"/>
+                                    <Button Content="Починить файлы клиента" Style="{StaticResource BtnEmerald}" Margin="0,0,0,7" Click="RepairClient_Click"/>
+                                    <Button Content="Открыть папку данных" Style="{StaticResource BtnGlass}" Margin="0,0,0,7" Click="OpenDataDir_Click"/>
+                                    <Button Content="Открыть папку игры" Style="{StaticResource BtnGlass}" Margin="0,0,0,7" Click="OpenGameFolder_Click"/>
+                                    <Button Content="Очистить кэш загрузок" Style="{StaticResource BtnGlass}" Margin="0,0,0,7" Click="ClearCache_Click"/>
+                                    <Button Content="Сохранить ZIP-диагностику" Style="{StaticResource BtnGlass}" Margin="0,0,0,7" Click="SaveDiagnosticsZip_Click"/>
+                                    <Button Content="Сбросить настройки по умолчанию" Style="{StaticResource BtnDanger}" Click="ResetPrefs_Click"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </ScrollViewer>
+
+                    <!-- ========== TAB 4: DEVTOOLS CONSOLE ========== -->
+                    <Grid x:Name="ViewConsole" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <RadioButton x:Name="LogFilterAll" Content="Все" Style="{StaticResource FilterChipStyle}" IsChecked="True" Checked="LogFilter_Changed"/>
+                                <RadioButton x:Name="LogFilterErr" Content="Ошибки" Style="{StaticResource FilterChipStyle}" Checked="LogFilter_Changed"/>
+                                <RadioButton x:Name="LogFilterLauncher" Content="Лаунчер" Style="{StaticResource FilterChipStyle}" Checked="LogFilter_Changed"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button Content="Обновить каталог" Style="{StaticResource BtnGlass}" Margin="0,0,8,0" Click="RefreshCatalog_Click"/>
-                                <Button Content="Сохранить .mrpack" Style="{StaticResource BtnGlass}" Margin="0,0,8,0" Click="ExportMrpack_Click"/>
-                                <Button Content="Папка mods" Style="{StaticResource BtnViolet}" Click="OpenModsFolder_Click"/>
+                            <Grid Grid.Column="1" Margin="8,0" MinWidth="130">
+                                <TextBox x:Name="LogSearchBox" Style="{StaticResource DarkTextBox}" Padding="28,5,10,5" FontSize="12" TextChanged="LogSearch_TextChanged"/>
+                                <Path Data="M10.5,3 A7.5,7.5 0 1,0 10.5,18 A7.5,7.5 0 1,0 10.5,3 M16,16 L20.5,20.5" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
+                                <TextBlock x:Name="LogSearchPlaceholder" Text="Фильтр по логу…" Foreground="{StaticResource MutedBrush}" FontSize="11.5" IsHitTestVisible="False" VerticalAlignment="Center" Margin="28,0,0,0"/>
+                            </Grid>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <CheckBox x:Name="ConsoleAutoScrollCheck" Content="Автоскролл" Style="{StaticResource DarkCheckBox}" IsChecked="True" FontSize="12" Margin="0,0,10,0"/>
+                                <Button Content="ZIP-отчёт" Style="{StaticResource BtnViolet}" Padding="11,6" FontSize="12" Margin="0,0,6,0" Click="SaveDiagnosticsZip_Click"/>
+                                <Button Content="Копировать" Style="{StaticResource BtnGlass}" Padding="11,6" FontSize="12" Margin="0,0,6,0" Click="CopyConsole_Click"/>
+                                <Button Content="Очистить" Style="{StaticResource BtnGlass}" Padding="11,6" FontSize="12" Click="ClearConsole_Click"/>
                             </StackPanel>
                         </Grid>
-                    </Border>
 
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-                        <WrapPanel x:Name="ModsCardsPanel" Orientation="Horizontal"/>
-                    </ScrollViewer>
-                </Grid>
-
-                <!-- ========== TAB 3: SETTINGS ========== -->
-                <ScrollViewer x:Name="ViewSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                    <Grid MaxWidth="820" HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="480"/>
-                            <ColumnDefinition Width="18"/>
-                            <ColumnDefinition Width="320"/>
-                        </Grid.ColumnDefinitions>
-
-                        <!-- Left column: Performance & Launch -->
-                        <Border Grid.Column="0" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="20">
-                            <StackPanel>
-                                <TextBlock Text="ПРОИЗВОДИТЕЛЬНОСТЬ И ЗАПУСК" FontSize="13" FontWeight="ExtraBold" Foreground="White" Margin="0,0,0,14"/>
-
-                                <!-- RAM -->
-                                <Grid Margin="0,0,0,6">
-                                    <TextBlock Text="Выделенная память (ОЗУ)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SoftBrush}"/>
-                                    <TextBlock x:Name="RamValueLabel" Text="Авто (4096 МБ)" FontSize="13" FontWeight="Bold" Foreground="{StaticResource OrangeBrush}" HorizontalAlignment="Right"/>
-                                </Grid>
-                                <Slider x:Name="RamSlider" Minimum="0" Maximum="8192" TickFrequency="512" IsSnapToTickEnabled="True" ValueChanged="RamSlider_ValueChanged" Margin="0,0,0,4"/>
-                                <TextBlock x:Name="RamSystemHint" Text="0 = автоматический подбор под твой ПК" FontSize="11.5" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,16"/>
-
-                                <!-- Toggles -->
-                                <CheckBox x:Name="AutoConnectCheck" Content="Автоподключение к world404.ru:25565 при запуске" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,12" Click="PreferenceChanged"/>
-                                <CheckBox x:Name="FullscreenCheck" Content="Запускать Minecraft в полноэкранном режиме" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,12" Click="PreferenceChanged"/>
-                                <CheckBox x:Name="HideOnLaunchCheck" Content="Скрывать лаунчер во время игры" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,12" Click="PreferenceChanged"/>
-                                <CheckBox x:Name="UseZgcCheck" Content="Ускоритель Java 21 Generational ZGC (меньше фризов)" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,16" Click="PreferenceChanged"/>
-
-                                <!-- Window Size -->
-                                <TextBlock Text="Размер окна игры (если не полный экран)" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6"/>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                                    <TextBox x:Name="WinWidthBox" Style="{StaticResource DarkTextBox}" Width="90" Text="1280"/>
-                                    <TextBlock Text="×" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="10,0"/>
-                                    <TextBox x:Name="WinHeightBox" Style="{StaticResource DarkTextBox}" Width="90" Text="720"/>
-                                    <Button Content="Сохранить" Style="{StaticResource BtnGlass}" Margin="12,0,0,0" Click="SaveAdvancedSettings_Click"/>
-                                </StackPanel>
-
-                                <!-- Custom Server -->
-                                <TextBlock Text="Адрес сервера (пусто = из каталога world404.ru:25565)" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6"/>
-                                <TextBox x:Name="CustomServerBox" Style="{StaticResource DarkTextBox}" Margin="0,0,0,12"/>
-
-                                <!-- Custom Java -->
-                                <TextBlock Text="Путь к своей javaw.exe 21+ (пусто = авто Temurin 21)" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6"/>
-                                <TextBox x:Name="CustomJavaBox" Style="{StaticResource DarkTextBox}" Margin="0,0,0,14"/>
-
-                                <Button Content="Применить параметры" Style="{StaticResource BtnViolet}" HorizontalAlignment="Left" Click="SaveAdvancedSettings_Click"/>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Right column: Storage & Diagnostics -->
-                        <Border Grid.Column="2" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="20" VerticalAlignment="Top">
-                            <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                    <Border Width="38" Height="38" CornerRadius="9" BorderBrush="#88FACC15" BorderThickness="1.2" ClipToBounds="True" Margin="0,0,10,0">
-                                        <Image Source="pack://application:,,,/Assets/char-maksimov.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    </Border>
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="ФАЙЛЫ И ДИАГНОСТИКА" FontSize="12.5" FontWeight="ExtraBold" Foreground="White"/>
-                                        <TextBlock Text="Штаб отряда МайорКрафт" FontSize="11" Foreground="{StaticResource MutedBrush}"/>
-                                    </StackPanel>
-                                </StackPanel>
-                                <TextBlock x:Name="DataDirPathText" Text="%LOCALAPPDATA%\MajorCraft" TextWrapping="Wrap" FontSize="11.5" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,8"/>
-                                <TextBlock x:Name="LauncherVersionBadgeText" Text="Версия v2.1.0 · Open Source" TextWrapping="Wrap" FontSize="11.5" FontWeight="SemiBold" Foreground="#C4B5FD" Margin="0,0,0,14"/>
-                                <Button Content="Проверить обновления" Style="{StaticResource BtnViolet}" Margin="0,0,0,8" Click="CheckUpdates_Click"/>
-                                <Button Content="Установить в профиль и ярлык" Style="{StaticResource BtnGlass}" Margin="0,0,0,8" Click="InstallToProfile_Click"/>
-                                <Button Content="Открыть папку данных" Style="{StaticResource BtnGlass}" Margin="0,0,0,8" Click="OpenDataDir_Click"/>
-                                <Button Content="Открыть папку клиента" Style="{StaticResource BtnGlass}" Margin="0,0,0,8" Click="OpenGameFolder_Click"/>
-                                <Button Content="Сохранить отчёт диагностики" Style="{StaticResource BtnGlass}" Margin="0,0,0,8" Click="SaveDiagnostics_Click"/>
-                                <Button Content="Сбросить настройки по умолчанию" Style="{StaticResource BtnDanger}" Click="ResetPrefs_Click"/>
-                            </StackPanel>
+                        <Border Grid.Row="2" Background="#E6050912" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" CornerRadius="12" Padding="10">
+                            <RichTextBox x:Name="ConsoleRichBox" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1"
+                                         FontFamily="Cascadia Code, Consolas" FontSize="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                                <RichTextBox.Resources>
+                                    <Style TargetType="Paragraph">
+                                        <Setter Property="Margin" Value="0,1"/>
+                                        <Setter Property="LineHeight" Value="17"/>
+                                    </Style>
+                                </RichTextBox.Resources>
+                            </RichTextBox>
                         </Border>
                     </Grid>
-                </ScrollViewer>
 
-                <!-- ========== TAB 4: CONSOLE ========== -->
-                <Grid x:Name="ViewConsole" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="10"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <Grid Grid.Row="0">
-                        <TextBlock Text="ЖИВОЙ ЖУРНАЛ ЗАПУСКА И MINECRAFT" FontSize="13" FontWeight="ExtraBold" Foreground="White" VerticalAlignment="Center"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Content="Копировать лог" Style="{StaticResource BtnGlass}" Margin="0,0,8,0" Click="CopyConsole_Click"/>
-                            <Button Content="Очистить" Style="{StaticResource BtnGlass}" Click="ClearConsole_Click"/>
-                        </StackPanel>
-                    </Grid>
-
-                    <Border Grid.Row="2" Background="#060A12" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" CornerRadius="12" Padding="12">
-                        <TextBox x:Name="ConsoleTextBox" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1"
-                                 FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
+                    <!-- Floating Toast Notification -->
+                    <Border x:Name="ToastBanner" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Background="#F211192B" BorderBrush="{StaticResource EmeraldBrush}" BorderThickness="1" CornerRadius="10" Padding="14,9" Margin="0,0,4,4">
+                        <Border.Effect>
+                            <DropShadowEffect Color="Black" BlurRadius="16" ShadowDepth="4" Opacity="0.55"/>
+                        </Border.Effect>
+                        <TextBlock x:Name="ToastText" Text="Готово" FontSize="12.5" FontWeight="SemiBold" Foreground="#86EFAC"/>
                     </Border>
                 </Grid>
-
-                <!-- Floating Toast Notification -->
-                <Border x:Name="ToastBanner" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                        Background="#F211192B" BorderBrush="{StaticResource EmeraldBrush}" BorderThickness="1" CornerRadius="10" Padding="15,10" Margin="0,0,4,4">
-                    <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="16" ShadowDepth="4" Opacity="0.55"/>
-                    </Border.Effect>
-                    <TextBlock x:Name="ToastText" Text="Готово" FontSize="13" FontWeight="SemiBold" Foreground="#86EFAC"/>
-                </Border>
             </Grid>
         </Grid>
     </Border>

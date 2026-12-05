@@ -1,125 +1,207 @@
 {
-  "schemaVersion": 1,
-  "profiles": [
-    {
-      "id": "hitech",
-      "name": "Лёгкий HiTech",
-      "minecraft": "1.21.1",
-      "address": "world404.ru:25565",
-      "accountMode": "local",
-      "gameSource": "official",
-      "guestAccess": false,
-      "authMode": "authlib-injector",
-      "authlibInjectorUrl": "https://world404.ru/api/authlib-injector",
-      "accountUrl": "https://world404.ru/cabinet",
-      "loader": "Fabric 0.20.1",
-      "packVersion": "0.2.4",
-      "packUrl": "/downloads/Hitech-0.2.4.mrpack",
-      "packSha256": "1077563b1bae7244661824e5b913ba0f87d24398aae6295f1483f44a7d5304a1",
-      "instanceId": "VoxelGate · Лёгкий HiTech",
-      "description": "Индустриальное выживание на Fabric 1.21.1 с Tech Reborn, голосовым чатом (Caps Lock / V), мини-картой Xaero, 1-клик приватами (M), Sodium и шейдерами Iris (вкл/выкл: K).",
-      "mods": [
-        {
-          "name": "Tech Reborn",
-          "version": "5.11.19",
-          "url": "https://modrinth.com/mod/techreborn/version/CNwZZ4FD"
-        },
-        {
-          "name": "Reborn Core",
-          "version": "5.11.19",
-          "url": "https://modrinth.com/mod/reborncore/version/QtkC5plA"
-        },
-        {
-          "name": "Fabric API",
-          "version": "0.116.18+1.21.1",
-          "url": "https://modrinth.com/mod/fabric-api/version/5SwzqWUu"
-        },
-        {
-          "name": "Xaero's Minimap",
-          "version": "fabric-1.21.1-26.6.0",
-          "url": "https://modrinth.com/mod/xaeros-minimap/version/W4dcLcUs"
-        },
-        {
-          "name": "Xaero's World Map",
-          "version": "fabric-1.21.1-1.47.0",
-          "url": "https://modrinth.com/mod/xaeros-world-map/version/XIR7GzC3"
-        },
-        {
-          "name": "Open Parties and Claims",
-          "version": "fabric-1.21.1-0.34.1",
-          "url": "https://modrinth.com/mod/open-parties-and-claims/version/FkGpTyjL"
-        },
-        {
-          "name": "Forge Config API Port",
-          "version": "v21.1.6-1.21.1-Fabric",
-          "url": "https://modrinth.com/mod/forge-config-api-port/version/N5qzq0XV"
-        },
-        {
-          "name": "EMI",
-          "version": "1.1.24+1.21.1+fabric",
-          "url": "https://modrinth.com/mod/emi/version/on5GT1qh"
-        },
-        {
-          "name": "Jade",
-          "version": "15.10.6+fabric",
-          "url": "https://modrinth.com/mod/jade/version/adpNvTZS"
-        },
-        {
-          "name": "AppleSkin",
-          "version": "3.0.6+mc1.21",
-          "url": "https://modrinth.com/mod/appleskin/version/b5ZiCjAr"
-        },
-        {
-          "name": "Sodium",
-          "version": "0.6.13+mc1.21.1",
-          "url": "https://modrinth.com/mod/sodium/version/u1OEbNKx"
-        },
-        {
-          "name": "Iris Shaders",
-          "version": "1.8.8+mc1.21.1",
-          "url": "https://modrinth.com/mod/iris/version/zsoi0dso"
-        },
-        {
-          "name": "Lithium",
-          "version": "0.15.4+mc1.21.1",
-          "url": "https://modrinth.com/mod/lithium/version/N08Z8wog"
-        },
-        {
-          "name": "FerriteCore",
-          "version": "7.0.3-fabric",
-          "url": "https://modrinth.com/mod/ferrite-core/version/sOzRw3CG"
-        },
-        {
-          "name": "ImmediatelyFast",
-          "version": "1.6.15+1.21.1",
-          "url": "https://modrinth.com/mod/immediatelyfast/version/aLnBqxFW"
-        },
-        {
-          "name": "Entity Culling",
-          "version": "1.12.2-mc1.21.1",
-          "url": "https://modrinth.com/mod/entityculling/version/sbniofKw"
-        },
-        {
-          "name": "Packet Fixer",
-          "version": "3.3.1",
-          "url": "https://modrinth.com/mod/packet-fixer/version/2C41Q8WX"
-        },
-        {
-          "name": "Simple Voice Chat",
-          "version": "fabric-1.21.1-2.6.22",
-          "url": "https://modrinth.com/mod/simple-voice-chat/version/VS5X7jZd"
-        },
-        {
-          "name": "Complementary Reimagined",
-          "version": "r5.10.1",
-          "url": "https://modrinth.com/shader/complementary-reimagined/version/fokAwHpM"
-        },
-        {
-          "name": "MakeUp - Ultra Fast",
-          "version": "9.6b",
-          "url": "https://modrinth.com/shader/makeup-ultra-fast-shaders/version/lmC9ppNR"
-        }
-      ]
-    }
-  ]
+    "schemaVersion":  1,
+    "profiles":  [
+                     {
+                         "id":  "hitech",
+                         "name":  "Лёгкий HiTech",
+                         "minecraft":  "1.21.1",
+                         "address":  "world404.ru:25565",
+                         "accountMode":  "local",
+                         "gameSource":  "official",
+                         "guestAccess":  false,
+                         "authMode":  "authlib-injector",
+                         "authlibInjectorUrl":  "https://world404.ru/api/authlib-injector",
+                         "accountUrl":  "https://world404.ru/cabinet",
+                         "loader":  "Fabric 0.20.1",
+                         "packVersion":  "0.2.5",
+                         "packUrl":  "/downloads/Hitech-0.2.5.mrpack",
+                         "packSha256":  "36526792de3997239d947aefe6f705cf50b17f161a1858251a44e92ca35f9354",
+                         "instanceId":  "VoxelGate · Лёгкий HiTech",
+                         "description":  "Индустриальное выживание с Tech Reborn, картой мира, приватами в 1 клик, голосовым чатом и плавными шейдерами.",
+                         "mods":  [
+                                      {
+                                          "name":  "Tech Reborn",
+                                          "version":  "5.11.19",
+                                          "category":  "Контент",
+                                          "summary":  "Индустриальные механизмы, энергия, реакторы и автокрафт",
+                                          "url":  "https://modrinth.com/mod/3eMENr4V/version/CNwZZ4FD"
+                                      },
+                                      {
+                                          "name":  "Reborn Core",
+                                          "version":  "5.11.19",
+                                          "category":  "Контент",
+                                          "summary":  "Библиотечное ядро Tech Reborn",
+                                          "url":  "https://modrinth.com/mod/3NCrJdj3/version/QtkC5plA"
+                                      },
+                                      {
+                                          "name":  "Fabric API",
+                                          "version":  "0.116.18+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Базовый API для работы всех модов Fabric 1.21.1",
+                                          "url":  "https://modrinth.com/mod/P7dR8mSH/version/5SwzqWUu"
+                                      },
+                                      {
+                                          "name":  "Xaero\u0027s Minimap",
+                                          "version":  "1.21.1-26.6.0",
+                                          "category":  "Карта и чат",
+                                          "summary":  "Мини-карта с точками интереса и телепортами",
+                                          "url":  "https://modrinth.com/mod/1bokaNcj/version/W4dcLcUs"
+                                      },
+                                      {
+                                          "name":  "Xaero\u0027s World Map",
+                                          "version":  "1.21.1-1.47.0",
+                                          "category":  "Карта и чат",
+                                          "summary":  "Полноэкранная карта мира (клавиша M) и приваты",
+                                          "url":  "https://modrinth.com/mod/NcUtCpym/version/XIR7GzC3"
+                                      },
+                                      {
+                                          "name":  "Open Parties and Claims",
+                                          "version":  "1.21.1-0.34.1",
+                                          "category":  "Контент",
+                                          "summary":  "1-клик приваты чанков на карте и отряды игроков",
+                                          "url":  "https://modrinth.com/mod/gF3BGWvG/version/FkGpTyjL"
+                                      },
+                                      {
+                                          "name":  "Forge Config API Port",
+                                          "version":  "1.21.1-Fabric",
+                                          "category":  "Утилиты",
+                                          "summary":  "Поддержка конфигураций серверных и клиентских модов",
+                                          "url":  "https://modrinth.com/mod/ohNO6lps/version/N5qzq0XV"
+                                      },
+                                      {
+                                          "name":  "EMI",
+                                          "version":  "1.1.24+1.21.1+fabric",
+                                          "category":  "Утилиты",
+                                          "summary":  "Дерево рецептов и быстрый поиск крафтов в инвентаре",
+                                          "url":  "https://modrinth.com/mod/fRiHVvU7/version/on5GT1qh"
+                                      },
+                                      {
+                                          "name":  "Jade",
+                                          "version":  "1.21.1-Fabric-15.10.6",
+                                          "category":  "Утилиты",
+                                          "summary":  "Информативная подсказка при наведении на блоки и мобов",
+                                          "url":  "https://modrinth.com/mod/nvQzSEkH/version/adpNvTZS"
+                                      },
+                                      {
+                                          "name":  "AppleSkin",
+                                          "version":  "3.0.6",
+                                          "category":  "Утилиты",
+                                          "summary":  "Отображение насыщения и восстановления еды в HUD",
+                                          "url":  "https://modrinth.com/mod/EsAfCjCV/version/b5ZiCjAr"
+                                      },
+                                      {
+                                          "name":  "Sodium",
+                                          "version":  "0.6.13+mc1.21.1",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Современный движок рендеринга OpenGL (+300% FPS)",
+                                          "url":  "https://modrinth.com/mod/AANobbMI/version/u1OEbNKx"
+                                      },
+                                      {
+                                          "name":  "Iris Shaders",
+                                          "version":  "1.8.8+mc1.21.1",
+                                          "category":  "Шейдеры",
+                                          "summary":  "Плавные шейдеры поверх Sodium (вкл/выкл клавишей K)",
+                                          "url":  "https://modrinth.com/mod/YL57xq9U/version/zsoi0dso"
+                                      },
+                                      {
+                                          "name":  "Lithium",
+                                          "version":  "0.15.4+mc1.21.1",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Оптимизация физики, тиков и ИИ без изменения механик",
+                                          "url":  "https://modrinth.com/mod/gvQqBUqZ/version/N08Z8wog"
+                                      },
+                                      {
+                                          "name":  "FerriteCore",
+                                          "version":  "7.0.3-fabric",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Снижение потребления оперативной памяти на 35–45%",
+                                          "url":  "https://modrinth.com/mod/uXXizFIs/version/sOzRw3CG"
+                                      },
+                                      {
+                                          "name":  "ImmediatelyFast",
+                                          "version":  "1.6.15+1.21.1",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Ускорение отрисовки сущностей, сундуков, текста и GUI",
+                                          "url":  "https://modrinth.com/mod/5ZwdcRci/version/aLnBqxFW"
+                                      },
+                                      {
+                                          "name":  "Entity Culling",
+                                          "version":  "1.12.2-mc1.21.1",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Отсечение невидимых за стенами мобов и механизмов",
+                                          "url":  "https://modrinth.com/mod/NNAgCjsB/version/sbniofKw"
+                                      },
+                                      {
+                                          "name":  "Packet Fixer",
+                                          "version":  "3.3.1-1.20.5-1.21.X-merged",
+                                          "category":  "Утилиты",
+                                          "summary":  "Защита сетевого соединения от больших пакетов",
+                                          "url":  "https://modrinth.com/mod/c7m1mi73/version/2C41Q8WX"
+                                      },
+                                      {
+                                          "name":  "Simple Voice Chat",
+                                          "version":  "1.21.1-2.6.22",
+                                          "category":  "Карта и чат",
+                                          "summary":  "Ближний 3D голосовой чат (Caps Lock / V) с шумодавом",
+                                          "url":  "https://modrinth.com/mod/9eGKb6K1/version/VS5X7jZd"
+                                      },
+                                      {
+                                          "name":  "ModernFix",
+                                          "version":  "5.25.1+mc1.21.1",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Ускорение запуска игры и снижение пика ОЗУ",
+                                          "url":  "https://modrinth.com/mod/nmDcB62a/version/NnNX8LBn"
+                                      },
+                                      {
+                                          "name":  "Reese\u0027s Sodium Options",
+                                          "version":  "1.8.3+mc1.21.4",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Удобное прокручиваемое меню настроек графики Sodium",
+                                          "url":  "https://modrinth.com/mod/Bh37bMuy/version/KoUrx3jJ"
+                                      },
+                                      {
+                                          "name":  "Sodium Extra",
+                                          "version":  "0.6.0+mc1.21.1",
+                                          "category":  "FPS и графика",
+                                          "summary":  "Тонкая настройка частиц, анимаций, облаков и FPS",
+                                          "url":  "https://modrinth.com/mod/PtjYWJkn/version/anDafurZ"
+                                      },
+                                      {
+                                          "name":  "Mod Menu",
+                                          "version":  "11.0.5",
+                                          "category":  "Утилиты",
+                                          "summary":  "Список установленных модов и быстрый доступ к их настройкам",
+                                          "url":  "https://modrinth.com/mod/mOgUt4GM/version/6lgOkclV"
+                                      },
+                                      {
+                                          "name":  "Mouse Tweaks",
+                                          "version":  "2.26",
+                                          "category":  "Утилиты",
+                                          "summary":  "Удобное перетаскивание и прокрутка стаков колесом мыши",
+                                          "url":  "https://modrinth.com/mod/aC3cM3Vq/version/ylmBQ38A"
+                                      },
+                                      {
+                                          "name":  "Chat Heads",
+                                          "version":  "0.15.7-fabric-1.21",
+                                          "category":  "Карта и чат",
+                                          "summary":  "Аватары скинов world404.ru рядом с никами в чате",
+                                          "url":  "https://modrinth.com/mod/Wb5oqrBJ/version/5t3tM2L3"
+                                      },
+                                      {
+                                          "name":  "Complementary Reimagined",
+                                          "version":  "ComplementaryReimagined_r5.10.1",
+                                          "category":  "Шейдеры",
+                                          "summary":  "Кинематографичные шейдеры с объёмными облаками и отражениями",
+                                          "url":  "https://modrinth.com/shader/HVnmMxH1/version/fokAwHpM"
+                                      },
+                                      {
+                                          "name":  "MakeUp - Ultra Fast",
+                                          "version":  "9.6b",
+                                          "category":  "Шейдеры",
+                                          "summary":  "Лёгкие быстрые шейдеры для ноутбуков и средних видеокарт",
+                                          "url":  "https://modrinth.com/shader/izsIPI7a/version/lmC9ppNR"
+                                      }
+                                  ]
+                     }
+                 ]
 }

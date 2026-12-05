@@ -1,0 +1,22 @@
+name: Feature Request / Предложение идеи
+description: Suggest a new feature or UX improvement for MajorCraft Launcher
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share your idea in **English or Russian**!
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation / Зачем это нужно
+      placeholder: What problem does this solve for players?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution / Предлагаемое решение
+      placeholder: Describe how you envision this feature working.
+    validations:
+      required: true

@@ -4,6 +4,8 @@ windows/obj/
 dist/
 release-dist/
 signed-output/
+signed-setup/
+inno-unsigned/
 *.exe
 *.zip
 *.mrpack

@@ -15,6 +15,7 @@ namespace MajorCraftLauncher.Core
         [DataMember(Name = "accountUrl")] public string AccountUrl { get; set; } = "https://world404.ru/cabinet";
         [DataMember(Name = "registerUrl")] public string RegisterUrl { get; set; } = "https://world404.ru/register";
         [DataMember(Name = "siteUrl")] public string SiteUrl { get; set; } = "https://world404.ru";
+        [DataMember(Name = "newsUrl")] public string NewsUrl { get; set; } = "https://world404.ru/api/news";
     }
 
     [DataContract]
@@ -29,6 +30,8 @@ namespace MajorCraftLauncher.Core
     {
         [DataMember(Name = "name")] public string Name { get; set; }
         [DataMember(Name = "version")] public string Version { get; set; }
+        [DataMember(Name = "category")] public string Category { get; set; }
+        [DataMember(Name = "summary")] public string Summary { get; set; }
         [DataMember(Name = "url")] public string Url { get; set; }
     }
 
@@ -64,18 +67,60 @@ namespace MajorCraftLauncher.Core
     }
 
     [DataContract]
+    public sealed class NewsFeed
+    {
+        [DataMember(Name = "schemaVersion")] public int SchemaVersion { get; set; }
+        [DataMember(Name = "items")] public NewsItem[] Items { get; set; }
+    }
+
+    [DataContract]
+    public sealed class NewsItem
+    {
+        [DataMember(Name = "id")] public string Id { get; set; }
+        [DataMember(Name = "tag")] public string Tag { get; set; }
+        [DataMember(Name = "accent")] public string Accent { get; set; }
+        [DataMember(Name = "date")] public string Date { get; set; }
+        [DataMember(Name = "title")] public string Title { get; set; }
+        [DataMember(Name = "summary")] public string Summary { get; set; }
+        [DataMember(Name = "url")] public string Url { get; set; }
+    }
+
+    [DataContract]
     public sealed class UserPreferences
     {
         [DataMember(Name = "ramMb")] public int RamMb { get; set; } = 0; // 0 = Auto
         [DataMember(Name = "autoConnect")] public bool AutoConnect { get; set; } = true;
         [DataMember(Name = "fullscreen")] public bool Fullscreen { get; set; } = false;
         [DataMember(Name = "hideOnLaunch")] public bool HideOnLaunch { get; set; } = true;
+        [DataMember(Name = "minimizeToTray")] public bool MinimizeToTray { get; set; } = true;
         [DataMember(Name = "useZgc")] public bool UseZgc { get; set; } = true;
+        [DataMember(Name = "highPerfGpu")] public bool HighPerfGpu { get; set; } = true;
+        [DataMember(Name = "discordRpc")] public bool DiscordRpc { get; set; } = true;
+        [DataMember(Name = "graphicsPreset")] public string GraphicsPreset { get; set; } = "auto"; // auto | ultra | fast | off
+        [DataMember(Name = "selectedProfileId")] public string SelectedProfileId { get; set; } = "hitech";
         [DataMember(Name = "windowWidth")] public int WindowWidth { get; set; } = 1280;
         [DataMember(Name = "windowHeight")] public int WindowHeight { get; set; } = 720;
         [DataMember(Name = "customServerAddress")] public string CustomServerAddress { get; set; } = "";
         [DataMember(Name = "customJavaPath")] public string CustomJavaPath { get; set; } = "";
         [DataMember(Name = "dismissInstallPrompt")] public bool DismissInstallPrompt { get; set; } = false;
+
+        [OnDeserialized]
+        private void EnsureDefaults(StreamingContext ctx)
+        {
+            if (string.IsNullOrWhiteSpace(GraphicsPreset)) GraphicsPreset = "auto";
+            if (string.IsNullOrWhiteSpace(SelectedProfileId)) SelectedProfileId = "hitech";
+            if (WindowWidth < 854) WindowWidth = 1280;
+            if (WindowHeight < 480) WindowHeight = 720;
+        }
+    }
+
+    [DataContract]
+    public sealed class RuntimeMirrorInfo
+    {
+        [DataMember(Name = "javaVersion")] public string JavaVersion { get; set; }
+        [DataMember(Name = "url")] public string Url { get; set; }
+        [DataMember(Name = "sha256")] public string Sha256 { get; set; }
+        [DataMember(Name = "size")] public long? Size { get; set; }
     }
 
     [DataContract]
@@ -88,9 +133,13 @@ namespace MajorCraftLauncher.Core
         [DataMember(Name = "exeUrl")] public string ExeUrl { get; set; }
         [DataMember(Name = "exeSha256")] public string ExeSha256 { get; set; }
         [DataMember(Name = "exeSize")] public long? ExeSize { get; set; }
+        [DataMember(Name = "installerUrl")] public string InstallerUrl { get; set; }
+        [DataMember(Name = "installerSha256")] public string InstallerSha256 { get; set; }
+        [DataMember(Name = "installerSize")] public long? InstallerSize { get; set; }
         [DataMember(Name = "zipUrl")] public string ZipUrl { get; set; }
         [DataMember(Name = "zipSha256")] public string ZipSha256 { get; set; }
         [DataMember(Name = "zipSize")] public long? ZipSize { get; set; }
+        [DataMember(Name = "runtime")] public RuntimeMirrorInfo Runtime { get; set; }
         [DataMember(Name = "signedBy")] public string SignedBy { get; set; }
         [DataMember(Name = "releasePageUrl")] public string ReleasePageUrl { get; set; }
         [DataMember(Name = "sourceUrl")] public string SourceUrl { get; set; }
@@ -109,6 +158,15 @@ namespace MajorCraftLauncher.Core
         [DataMember(Name = "authServerUrl")] public string AuthServerUrl { get; set; }
         [DataMember(Name = "skinUrl")] public string SkinUrl { get; set; }
         [DataMember(Name = "skinModel")] public string SkinModel { get; set; }
+        [DataMember(Name = "capeUrl")] public string CapeUrl { get; set; }
+    }
+
+    [DataContract]
+    public sealed class StoredAccountsBook
+    {
+        [DataMember(Name = "schemaVersion")] public int SchemaVersion { get; set; } = 1;
+        [DataMember(Name = "activeUuid")] public string ActiveUuid { get; set; }
+        [DataMember(Name = "accounts")] public StoredSession[] Accounts { get; set; }
     }
 
     public sealed class ActiveAccount
@@ -121,6 +179,17 @@ namespace MajorCraftLauncher.Core
         public string AuthServerUrl { get; set; }
         public string SkinUrl { get; set; }
         public string SkinModel { get; set; }
+        public string CapeUrl { get; set; }
+    }
+
+    [DataContract]
+    public sealed class PackInstanceState
+    {
+        [DataMember(Name = "packVersion")] public string PackVersion { get; set; }
+        [DataMember(Name = "packSha256")] public string PackSha256 { get; set; }
+        [DataMember(Name = "configRev")] public int ConfigRev { get; set; }
+        [DataMember(Name = "managedMods")] public string[] ManagedMods { get; set; }
+        [DataMember(Name = "initialGraphicsApplied")] public bool InitialGraphicsApplied { get; set; }
     }
 
     public sealed class ServerStatusInfo
@@ -139,5 +208,7 @@ namespace MajorCraftLauncher.Core
         public string StageTitle { get; set; }
         public string Detail { get; set; }
         public double Percent { get; set; } // 0..100, or <0 for indeterminate
+        public double SpeedBytesPerSec { get; set; }
+        public double EtaSeconds { get; set; } = -1;
     }
 }

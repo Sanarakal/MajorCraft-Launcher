@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Text;
 
@@ -16,40 +15,64 @@ namespace MajorCraftLauncher.Core
             this.config = config;
         }
 
+        public static List<string> BuildGcArgs(JavaInstallation java, bool preferZgc)
+        {
+            var gc = new List<string>();
+            if (preferZgc && java != null && java.SupportsZgc)
+            {
+                gc.Add("-XX:+UseZGC");
+                if (java.SupportsExplicitZGenerational)
+                    gc.Add("-XX:+ZGenerational");
+            }
+            else if (java == null || java.IsHotSpot)
+            {
+                gc.Add("-XX:+UseG1GC");
+            }
+            return gc;
+        }
+
         public Process StartMinecraft(
-            string javaPath,
+            JavaInstallation java,
             string authlibInjectorJar,
             PreparedGameContext ctx,
             ServerProfile profile,
             ActiveAccount account,
+            GpuAdapterInfo gpu,
             Action<string> onLogLine,
             Action<int> onExited)
         {
             if (account == null)
                 throw new InvalidOperationException("Сначала войди в аккаунт МайорКрафт.");
+            if (java == null || string.IsNullOrWhiteSpace(java.JavawPath))
+                throw new InvalidOperationException("Не найдена подходящая Java 21 x64.");
+
+            // Route javaw.exe to discrete GPU on hybrid laptops (Optimus / AMD Switchable)
+            if (config.Preferences.HighPerfGpu && gpu != null && gpu.IsDiscrete)
+            {
+                GpuService.EnsureHighPerformanceGpuPreference(java.JavawPath, onLogLine);
+            }
 
             int ramMb = config.GetEffectiveRamMb();
             int minRamMb = Math.Min(ramMb, 1024);
             string authUrl = config.GetAuthlibUrl(profile);
             string serverAddress = config.GetEffectiveServerAddress(profile);
+            string serverDisplayName = "\u00a76\u00a7lМайорКрафт \u00a78\u00b7 \u00a7f" + (profile?.Name ?? "Лёгкий HiTech");
 
             var args = new List<string>();
-            // JVM memory & GC
+            // JVM memory & GC (adaptive to Java 21-22 vs Java 23+ vs OpenJ9)
             args.Add("-Xms" + minRamMb + "M");
             args.Add("-Xmx" + ramMb + "M");
-            if (config.Preferences.UseZgc)
-            {
-                args.Add("-XX:+UseZGC");
-                args.Add("-XX:+ZGenerational");
-            }
-            else
-            {
-                args.Add("-XX:+UseG1GC");
-            }
-            args.Add("-XX:+UnlockExperimentalVMOptions");
+            args.AddRange(BuildGcArgs(java, config.Preferences.UseZgc));
+            if (java.IsHotSpot)
+                args.Add("-XX:+UnlockExperimentalVMOptions");
             args.Add("-Dfile.encoding=UTF-8");
             args.Add("-Dstdout.encoding=UTF-8");
             args.Add("-Dstderr.encoding=UTF-8");
+
+            // Pass active server address to MajorCraftUiMod (title screen quick-play button)
+            if (!string.IsNullOrWhiteSpace(serverAddress))
+                args.Add("-Dmajorcraft.server=" + serverAddress);
+            args.Add("-Dmajorcraft.serverName=" + serverDisplayName);
 
             // Authlib-Injector agent for unified MajorCraft accounts & skins
             args.Add("-javaagent:" + authlibInjectorJar + "=" + authUrl);
@@ -116,7 +139,7 @@ namespace MajorCraftLauncher.Core
             }
 
             string commandLine = string.Join(" ", args.Select(QuoteArgument));
-            var psi = new ProcessStartInfo(javaPath, commandLine)
+            var psi = new ProcessStartInfo(java.JavawPath, commandLine)
             {
                 WorkingDirectory = ctx.InstanceDir,
                 UseShellExecute = false,
@@ -127,7 +150,9 @@ namespace MajorCraftLauncher.Core
                 CreateNoWindow = true
             };
 
-            onLogLine?.Invoke("[Launch] Запускаем Minecraft " + ctx.MinecraftVersion + " (Fabric " + ctx.FabricVersion + "), RAM " + ramMb + " МБ…");
+            string gcLabel = config.Preferences.UseZgc && java.SupportsZgc ? "ZGC" : "G1GC";
+            onLogLine?.Invoke(string.Format("[Launch] Запускаем Minecraft {0} (Fabric {1}), Java {2} ({3}), RAM {4} МБ…",
+                ctx.MinecraftVersion, ctx.FabricVersion, java.MajorVersion, gcLabel, ramMb));
             if (config.Preferences.AutoConnect && !string.IsNullOrWhiteSpace(serverAddress))
                 onLogLine?.Invoke("[Launch] Автоподключение: " + serverAddress);
 

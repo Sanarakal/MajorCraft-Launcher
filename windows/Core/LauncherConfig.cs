@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 
 namespace MajorCraftLauncher.Core
 {
@@ -26,7 +29,8 @@ namespace MajorCraftLauncher.Core
         public UserPreferences Preferences { get; private set; }
 
         private string PreferencesPath => Path.Combine(DataDir, "preferences.json");
-        private string SessionPath => Path.Combine(DataDir, "session.json");
+        private string LegacySessionPath => Path.Combine(DataDir, "session.json");
+        private string AccountsPath => Path.Combine(DataDir, "accounts.json");
         private string CachedCatalogPath => Path.Combine(DataDir, "catalog-cache.json");
 
         public LauncherConfig(string customDataDir = null)
@@ -62,10 +66,24 @@ namespace MajorCraftLauncher.Core
             Preferences = LoadPreferences();
         }
 
+        public ServerProfile GetSelectedProfile()
+        {
+            if (Catalog?.Profiles == null || Catalog.Profiles.Length == 0)
+                Catalog = CreateFallbackCatalog();
+            string wanted = Preferences?.SelectedProfileId;
+            if (!string.IsNullOrWhiteSpace(wanted))
+            {
+                var match = Catalog.Profiles.FirstOrDefault(p =>
+                    string.Equals(p.Id, wanted, StringComparison.OrdinalIgnoreCase));
+                if (match != null) return match;
+            }
+            return Catalog.Profiles[0];
+        }
+
         public string GetInstanceDir(ServerProfile profile)
         {
             string id = string.IsNullOrWhiteSpace(profile?.Id) ? "hitech" : profile.Id.Trim();
-            string dir = Path.Combine(InstancesDir, id);
+            string dir = SafeCombineUnderRoot(InstancesDir, id);
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -103,6 +121,17 @@ namespace MajorCraftLauncher.Core
             return GetRecommendedRamMb();
         }
 
+        public static string EvaluateRamZone(int ramMb, ulong totalSystemMb)
+        {
+            if (ramMb <= 0) return "optimal";
+            double ratio = totalSystemMb > 0 ? (double)ramMb / totalSystemMb : 0.25;
+            if (ramMb < 2048 || ratio > 0.72 || (totalSystemMb > 2048 && (long)totalSystemMb - ramMb < 2048))
+                return "danger";
+            if (ramMb < 2560 || ratio > 0.56)
+                return "warn";
+            return "optimal";
+        }
+
         public static ulong GetTotalPhysicalMemoryMb()
         {
             try
@@ -113,6 +142,65 @@ namespace MajorCraftLauncher.Core
             }
             catch { }
             return 8192;
+        }
+
+        public long CalculateDirectorySizeBytes(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return 0;
+            long total = 0;
+            try
+            {
+                foreach (string f in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                {
+                    try { total += new FileInfo(f).Length; } catch { }
+                }
+            }
+            catch { }
+            return total;
+        }
+
+        public long ClearTemporaryCaches()
+        {
+            long freed = 0;
+            string updatesDir = Path.Combine(DataDir, "updates");
+            foreach (string dir in new[] { PacksCacheDir, updatesDir })
+            {
+                if (!Directory.Exists(dir)) continue;
+                foreach (string f in Directory.GetFiles(dir))
+                {
+                    try
+                    {
+                        long len = new FileInfo(f).Length;
+                        File.Delete(f);
+                        freed += len;
+                    }
+                    catch { }
+                }
+            }
+            return freed;
+        }
+
+        /// <summary>
+        /// Canonical Zip-Slip / path-traversal guard: guarantees combined path stays strictly inside rootDir.
+        /// </summary>
+        public static string SafeCombineUnderRoot(string rootDir, string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(rootDir))
+                throw new ArgumentException("Root directory is empty.", nameof(rootDir));
+            if (string.IsNullOrWhiteSpace(relativePath))
+                throw new InvalidDataException("Empty archive entry path.");
+
+            string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+            if (Path.IsPathRooted(normalized))
+                throw new InvalidDataException("Absolute path rejected: " + relativePath);
+
+            string fullRoot = Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string fullTarget = Path.GetFullPath(Path.Combine(fullRoot, normalized));
+            string rootPrefix = fullRoot + Path.DirectorySeparatorChar;
+            if (!fullTarget.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Path traversal blocked (Zip Slip): " + relativePath);
+
+            return fullTarget;
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
@@ -150,6 +238,7 @@ namespace MajorCraftLauncher.Core
                         if (string.IsNullOrWhiteSpace(cfg.AccountUrl)) cfg.AccountUrl = "https://world404.ru/cabinet";
                         if (string.IsNullOrWhiteSpace(cfg.RegisterUrl)) cfg.RegisterUrl = "https://world404.ru/register";
                         if (string.IsNullOrWhiteSpace(cfg.SiteUrl)) cfg.SiteUrl = "https://world404.ru";
+                        if (string.IsNullOrWhiteSpace(cfg.NewsUrl)) cfg.NewsUrl = cfg.SiteUrl.TrimEnd('/') + "/api/news";
                         return cfg;
                     }
                 }
@@ -203,19 +292,19 @@ namespace MajorCraftLauncher.Core
                         AuthlibInjectorUrl = "https://world404.ru/api/authlib-injector",
                         AccountUrl = "https://world404.ru/cabinet",
                         GuestAccess = false,
-                        PackVersion = "0.2.4",
-                        PackUrl = "/downloads/Hitech-0.2.4.mrpack",
-                        PackSha256 = "1077563b1bae7244661824e5b913ba0f87d24398aae6295f1483f44a7d5304a1",
+                        PackVersion = "0.2.5",
+                        PackUrl = "/downloads/Hitech-0.2.5.mrpack",
+                        PackSha256 = "36526792de3997239d947aefe6f705cf50b17f161a1858251a44e92ca35f9354",
                         InstanceId = "VoxelGate · Лёгкий HiTech",
-                        Description = "Индустриальное выживание на Fabric 1.21.1 с Tech Reborn, мини-картой Xaero, 1-клик приватами (M), Sodium и плавными шейдерами Iris + Complementary Reimagined.",
+                        Description = "Индустриальное выживание на Fabric 1.21.1 с Tech Reborn, голосовым чатом (Caps Lock / V), картой Xaero, 1-клик приватами (M), ModernFix, Sodium + Extra, шейдерами Iris и Chat Heads.",
                         Mods = new[]
                         {
-                            new ModInfo { Name = "Tech Reborn", Version = "5.11.19", Url = "https://modrinth.com/mod/techreborn/version/CNwZZ4FD" },
-                            new ModInfo { Name = "Reborn Core", Version = "5.11.19", Url = "https://modrinth.com/mod/reborncore/version/QtkC5plA" },
-                            new ModInfo { Name = "Fabric API", Version = "0.116.18+1.21.1", Url = "https://modrinth.com/mod/fabric-api/version/5SwzqWUu" },
-                            new ModInfo { Name = "Sodium", Version = "0.6.13+mc1.21.1", Url = "https://modrinth.com/mod/sodium/version/u1OEbNKx" },
-                            new ModInfo { Name = "Iris Shaders", Version = "1.8.8+mc1.21.1", Url = "https://modrinth.com/mod/iris/version/zsoi0dso" },
-                            new ModInfo { Name = "Complementary Reimagined", Version = "r5.10.1", Url = "https://modrinth.com/shader/complementary-reimagined/version/fokAwHpM" }
+                            new ModInfo { Name = "Tech Reborn", Version = "5.11.19", Category = "Контент", Summary = "Индустриальные механизмы, энергия и реакторы", Url = "https://modrinth.com/mod/techreborn/version/CNwZZ4FD" },
+                            new ModInfo { Name = "Sodium", Version = "0.6.13+mc1.21.1", Category = "FPS и графика", Summary = "Современный движок рендеринга OpenGL (+300% FPS)", Url = "https://modrinth.com/mod/sodium/version/u1OEbNKx" },
+                            new ModInfo { Name = "Iris Shaders", Version = "1.8.8+mc1.21.1", Category = "Шейдеры", Summary = "Плавные шейдеры поверх Sodium (клавиша K)", Url = "https://modrinth.com/mod/iris/version/zsoi0dso" },
+                            new ModInfo { Name = "Simple Voice Chat", Version = "2.6.22", Category = "Карта и чат", Summary = "Ближний 3D голосовой чат (Caps Lock / V)", Url = "https://modrinth.com/mod/simple-voice-chat/version/VS5X7jZd" },
+                            new ModInfo { Name = "ModernFix", Version = "5.25.1+mc1.21.1", Category = "FPS и графика", Summary = "Ускорение запуска игры и снижение пика ОЗУ", Url = "https://modrinth.com/mod/modernfix/version/NnNX8LBn" },
+                            new ModInfo { Name = "Complementary Reimagined", Version = "r5.10.1", Category = "Шейдеры", Summary = "Кинематографичные шейдеры", Url = "https://modrinth.com/shader/complementary-reimagined/version/fokAwHpM" }
                         }
                     }
                 }
@@ -241,14 +330,123 @@ namespace MajorCraftLauncher.Core
             WriteJson(PreferencesPath, Preferences);
         }
 
+        // ==================== MULTI-ACCOUNT DPAPI STORAGE ====================
+
+        public List<ActiveAccount> LoadAllAccounts(out string activeUuid)
+        {
+            activeUuid = null;
+            var result = new List<ActiveAccount>();
+
+            if (File.Exists(AccountsPath))
+            {
+                try
+                {
+                    var book = ReadJson<StoredAccountsBook>(AccountsPath);
+                    if (book != null)
+                    {
+                        activeUuid = book.ActiveUuid;
+                        if (book.Accounts != null)
+                        {
+                            foreach (var s in book.Accounts)
+                            {
+                                var acc = UnprotectStored(s);
+                                if (acc != null) result.Add(acc);
+                            }
+                        }
+                        return result;
+                    }
+                }
+                catch { }
+            }
+
+            // Seamless migration from legacy v2.1.0 single session.json
+            if (File.Exists(LegacySessionPath))
+            {
+                try
+                {
+                    var stored = ReadJson<StoredSession>(LegacySessionPath);
+                    var acc = UnprotectStored(stored);
+                    if (acc != null)
+                    {
+                        result.Add(acc);
+                        activeUuid = acc.Uuid;
+                        SaveAllAccounts(result, activeUuid);
+                    }
+                }
+                catch { }
+            }
+            return result;
+        }
+
+        public void SaveAllAccounts(List<ActiveAccount> accounts, string activeUuid)
+        {
+            var list = (accounts ?? new List<ActiveAccount>())
+                .Where(a => a != null && !string.IsNullOrWhiteSpace(a.Username) && !string.IsNullOrWhiteSpace(a.AccessToken))
+                .Select(ProtectAccount)
+                .ToArray();
+
+            var book = new StoredAccountsBook
+            {
+                SchemaVersion = 1,
+                ActiveUuid = activeUuid,
+                Accounts = list
+            };
+            WriteJson(AccountsPath, book);
+
+            // Also keep legacy session.json cleaned up when empty
+            if (list.Length == 0)
+            {
+                try { if (File.Exists(LegacySessionPath)) File.Delete(LegacySessionPath); } catch { }
+            }
+        }
+
         public ActiveAccount LoadSession()
         {
-            if (!File.Exists(SessionPath)) return null;
+            var all = LoadAllAccounts(out string activeUuid);
+            if (all.Count == 0) return null;
+            if (!string.IsNullOrWhiteSpace(activeUuid))
+            {
+                var found = all.FirstOrDefault(a => string.Equals(a.Uuid, activeUuid, StringComparison.OrdinalIgnoreCase));
+                if (found != null) return found;
+            }
+            return all[0];
+        }
+
+        public void SaveSession(ActiveAccount account)
+        {
+            var all = LoadAllAccounts(out _);
+            if (account == null)
+            {
+                SaveAllAccounts(all, null);
+                return;
+            }
+            all.RemoveAll(a => string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a.Username, account.Username, StringComparison.OrdinalIgnoreCase));
+            all.Insert(0, account);
+            SaveAllAccounts(all, account.Uuid);
+        }
+
+        public void RemoveAccount(string uuid)
+        {
+            var all = LoadAllAccounts(out string activeUuid);
+            all.RemoveAll(a => string.Equals(a.Uuid, uuid, StringComparison.OrdinalIgnoreCase));
+            string nextActive = string.Equals(activeUuid, uuid, StringComparison.OrdinalIgnoreCase)
+                ? all.FirstOrDefault()?.Uuid
+                : activeUuid;
+            SaveAllAccounts(all, nextActive);
+        }
+
+        public void ClearSession()
+        {
+            SaveAllAccounts(new List<ActiveAccount>(), null);
+        }
+
+        private static ActiveAccount UnprotectStored(StoredSession stored)
+        {
+            if (stored == null || string.IsNullOrWhiteSpace(stored.ProtectedAccessToken) || string.IsNullOrWhiteSpace(stored.Username))
+                return null;
             try
             {
-                var stored = ReadJson<StoredSession>(SessionPath);
-                if (stored == null || string.IsNullOrWhiteSpace(stored.ProtectedAccessToken) || string.IsNullOrWhiteSpace(stored.Username))
-                    return null;
                 byte[] encrypted = Convert.FromBase64String(stored.ProtectedAccessToken);
                 byte[] decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
                 string token = Utf8NoBom.GetString(decrypted);
@@ -261,7 +459,8 @@ namespace MajorCraftLauncher.Core
                     ClientToken = stored.ClientToken,
                     AuthServerUrl = stored.AuthServerUrl,
                     SkinUrl = stored.SkinUrl,
-                    SkinModel = stored.SkinModel
+                    SkinModel = stored.SkinModel,
+                    CapeUrl = stored.CapeUrl
                 };
             }
             catch
@@ -270,16 +469,11 @@ namespace MajorCraftLauncher.Core
             }
         }
 
-        public void SaveSession(ActiveAccount account)
+        private static StoredSession ProtectAccount(ActiveAccount account)
         {
-            if (account == null)
-            {
-                ClearSession();
-                return;
-            }
             byte[] raw = Utf8NoBom.GetBytes(account.AccessToken ?? "");
             byte[] protectedBytes = ProtectedData.Protect(raw, null, DataProtectionScope.CurrentUser);
-            var stored = new StoredSession
+            return new StoredSession
             {
                 Username = account.Username,
                 LoginInput = account.LoginInput,
@@ -288,19 +482,12 @@ namespace MajorCraftLauncher.Core
                 ProtectedAccessToken = Convert.ToBase64String(protectedBytes),
                 AuthServerUrl = account.AuthServerUrl,
                 SkinUrl = account.SkinUrl,
-                SkinModel = account.SkinModel
+                SkinModel = account.SkinModel,
+                CapeUrl = account.CapeUrl
             };
-            WriteJson(SessionPath, stored);
         }
 
-        public void ClearSession()
-        {
-            try
-            {
-                if (File.Exists(SessionPath)) File.Delete(SessionPath);
-            }
-            catch { }
-        }
+        // ==================== JSON & ATOMIC FILE HELPERS (DEFENDER-SAFE) ====================
 
         public static T ReadJson<T>(string path)
         {
@@ -338,13 +525,40 @@ namespace MajorCraftLauncher.Core
             try
             {
                 File.WriteAllBytes(tmp, bytes);
-                if (File.Exists(path)) File.Replace(tmp, path, null);
-                else File.Move(tmp, path);
+                AtomicMoveFile(tmp, path);
             }
             finally
             {
-                if (File.Exists(tmp)) File.Delete(tmp);
+                if (File.Exists(tmp)) try { File.Delete(tmp); } catch { }
             }
+        }
+
+        /// <summary>
+        /// Resilient atomic replace/move with retry backoff against transient Windows Defender real-time scan locks.
+        /// </summary>
+        public static void AtomicMoveFile(string sourcePath, string destinationPath)
+        {
+            string dir = Path.GetDirectoryName(destinationPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            Exception lastErr = null;
+            for (int attempt = 1; attempt <= 5; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(destinationPath))
+                        File.Replace(sourcePath, destinationPath, null, true);
+                    else
+                        File.Move(sourcePath, destinationPath);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    lastErr = ex;
+                    if (attempt < 5) Thread.Sleep(120 * attempt);
+                }
+            }
+            throw lastErr ?? new IOException("Не удалось атомарно сохранить файл: " + destinationPath);
         }
     }
 }
