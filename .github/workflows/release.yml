@@ -75,7 +75,7 @@ jobs:
 
       - name: Upload unsigned artifact for SignPath
         id: upload_unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: majorcraft-unsigned-${{ steps.meta.outputs.version }}
           path: windows/bin/Release/MajorCraft.exe
@@ -145,7 +145,7 @@ jobs:
       - name: Upload unsigned installer for SignPath (Stage 2)
         id: upload_unsigned_setup
         if: steps.inno.outputs.has_installer == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: majorcraft-unsigned-setup-${{ steps.meta.outputs.version }}
           path: inno-unsigned/MajorCraft-Setup-*.exe
@@ -190,7 +190,7 @@ jobs:
           }
 
       - name: Upload final release bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: majorcraft-release-${{ steps.meta.outputs.version }}
           path: release-dist/*
