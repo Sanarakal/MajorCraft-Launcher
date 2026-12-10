@@ -93,21 +93,19 @@
     <Compile Include="Core\NativeWindowHelper.cs" />
     <Compile Include="Core\TrayService.cs" />
     <Compile Include="Core\DiscordRpcClient.cs" />
+    <Compile Include="Core\SeasonService.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="Assets\hero-bg.jpg" />
     <Resource Include="Assets\server-hitech.jpg" />
-    <Resource Include="Assets\portal-squad.jpg" />
     <Resource Include="Assets\brand-icon.png" />
     <Resource Include="Assets\char-maksimov.jpg" />
     <Resource Include="Assets\char-maksimova.jpg" />
     <Resource Include="Assets\char-rex.jpg" />
     <Resource Include="Assets\char-mrm.jpg" />
-    <Resource Include="Assets\MajorCraft.ico" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

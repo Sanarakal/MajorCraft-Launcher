@@ -16,12 +16,19 @@ namespace MajorCraftLauncher
         private Mutex singleInstanceMutex;
         private FileLogger appLogger;
 
+        static App()
+        {
+            AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges", false);
+            AppContext.SetSwitch("Switch.System.Windows.Controls.Text.UseAdornerForTextboxSelectionRendering", false);
+            AppContext.SetSwitch("Switch.System.Net.DontEnableSystemDefaultTlsVersions", false);
+        }
+
         protected override void OnStartup(StartupEventArgs e)
         {
             // .NET Framework 4.8: use OS Schannel SystemDefault (TLS 1.2/1.3) cleanly without breaking older Win10
             try { ServicePointManager.SecurityProtocol = SecurityProtocolType.SystemDefault; }
             catch { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; }
-            ServicePointManager.DefaultConnectionLimit = 16;
+            ServicePointManager.DefaultConnectionLimit = 24;
 
             // 1. Headless self-test suite for CI & automated release gates
             if (e.Args != null && e.Args.Any(a => string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase)))
@@ -48,7 +55,8 @@ namespace MajorCraftLauncher
                 // Forward majorcraft:// deep-link to existing window via user-scoped Named Pipe IPC!
                 if (!SystemIntegrationService.TrySendToRunningInstance(protocolRequest))
                 {
-                    if (!SystemIntegrationService.TryBringExistingWindowToFront("МайорКрафт — Лаунчер"))
+                    if (!SystemIntegrationService.TryBringExistingWindowToFront("МайорКрафт — Лаунчер")
+                        && !SystemIntegrationService.TryBringExistingWindowToFront("MajorCraft Launcher"))
                     {
                         MessageBox.Show("Лаунчер МайорКрафт уже запущен.", "МайорКрафт", MessageBoxButton.OK, MessageBoxImage.Information);
                     }
@@ -132,13 +140,22 @@ namespace MajorCraftLauncher
                 if (modUrls.Count != 2 || !modUrls[1].Contains("/downloads/mods/sodium-fabric-0.6.13%2Bmc1.21.1.jar")) return 18;
                 if (shdUrls.Count != 2 || !shdUrls[1].EndsWith("/downloads/shaderpacks/ComplementaryReimagined_r5.10.1.zip")) return 18;
 
-                // 19: DXGI GPU classifier
+                // 19: DXGI GPU classifier (strong discrete -> Ultra, mid discrete / modern APU -> Fast, older iGPU / <1.8GB -> Off for fast startup & spawn FPS)
                 var rtx = GpuService.ClassifyAdapter("NVIDIA GeForce RTX 4060", 0x10DE, 8192, 8192, false);
+                var gtx1050 = GpuService.ClassifyAdapter("NVIDIA GeForce GTX 1050", 0x10DE, 2048, 4096, false);
+                var gt710 = GpuService.ClassifyAdapter("NVIDIA GeForce GT 710", 0x10DE, 1024, 4096, false);
                 var uhd = GpuService.ClassifyAdapter("Intel(R) UHD Graphics 630", 0x8086, 128, 4096, false);
+                var irisXe = GpuService.ClassifyAdapter("Intel(R) Iris(R) Xe Graphics", 0x8086, 128, 8192, false);
                 var r780 = GpuService.ClassifyAdapter("AMD Radeon 780M Graphics", 0x1002, 512, 8192, false);
+                var swGpu = GpuService.ClassifyAdapter("Microsoft Basic Render Driver", 0x1414, 0, 4096, true);
                 if (!rtx.IsDiscrete || rtx.RecommendedPreset != GpuService.PresetUltra) return 19;
+                if (!gtx1050.IsDiscrete || gtx1050.RecommendedPreset != GpuService.PresetFast) return 19;
+                if (gt710.RecommendedPreset != GpuService.PresetOff) return 19;
                 if (uhd.IsDiscrete || uhd.RecommendedPreset != GpuService.PresetOff) return 19;
+                if (irisXe.RecommendedPreset != GpuService.PresetFast) return 19;
                 if (r780.RecommendedPreset != GpuService.PresetFast) return 19;
+                if (!swGpu.IsSoftware || swGpu.RecommendedPreset != GpuService.PresetOff) return 19;
+                if (!GpuService.IsLowEndHardware(uhd, 8, 16384) || !GpuService.IsLowEndHardware(rtx, 4, 16384) || GpuService.IsLowEndHardware(rtx, 8, 16384)) return 19;
 
                 // 20: RAM safety zones
                 if (LauncherConfig.EvaluateRamZone(4096, 16384) != "optimal") return 20;
@@ -182,19 +199,37 @@ namespace MajorCraftLauncher
                 if (resources.Any(r => r.IndexOf("authlib-injector", StringComparison.OrdinalIgnoreCase) >= 0))
                     return 28;
 
-                // 29: Ensure voice_chat_group does not collide with Squad HQ key (J) and migrates old options.txt to U
+                // 29: Ensure options.txt always includes version:3955 (prevents MC 1.21.1 DataFixer NumberFormatException),
+                // disables narrator onboarding/hotkey, applies Dark Glass resource pack, and migrates broken legacy options.txt
                 string optsNewDir = Path.Combine(tempDir, "opts-new");
-                Directory.CreateDirectory(optsNewDir);
+                Directory.CreateDirectory(Path.Combine(optsNewDir, "resourcepacks"));
+                File.WriteAllBytes(Path.Combine(optsNewDir, "resourcepacks", "MajorCraft-RU.zip"), new byte[] { 0x50, 0x4B });
                 MinecraftInstaller.EnsureDefaultOptions(optsNewDir);
                 string newOptsText = File.ReadAllText(Path.Combine(optsNewDir, "options.txt"), LauncherConfig.Utf8NoBom);
-                if (!newOptsText.Contains("key_key.voice_chat_group:key.keyboard.u") || newOptsText.Contains("key_key.voice_chat_group:key.keyboard.j"))
+                if (!newOptsText.StartsWith("version:3955", StringComparison.Ordinal)
+                    || !newOptsText.Contains("lang:ru_ru")
+                    || !newOptsText.Contains("onboardAccessibility:false")
+                    || !newOptsText.Contains("narrator:0")
+                    || !newOptsText.Contains("narratorHotkey:false")
+                    || !newOptsText.Contains("joinedFirstServer:true")
+                    || !newOptsText.Contains("file/MajorCraft-RU.zip")
+                    || !newOptsText.Contains("key_key.voice_chat_group:key.keyboard.u")
+                    || newOptsText.Contains("key_key.voice_chat_group:key.keyboard.j"))
                     return 29;
                 string optsMigDir = Path.Combine(tempDir, "opts-mig");
-                Directory.CreateDirectory(optsMigDir);
-                File.WriteAllText(Path.Combine(optsMigDir, "options.txt"), "lang:ru_ru\nkey_key.voice_chat_group:key.keyboard.j\n", LauncherConfig.Utf8NoBom);
+                Directory.CreateDirectory(Path.Combine(optsMigDir, "resourcepacks"));
+                File.WriteAllBytes(Path.Combine(optsMigDir, "resourcepacks", "MajorCraft-RU.zip"), new byte[] { 0x50, 0x4B });
+                File.WriteAllText(Path.Combine(optsMigDir, "options.txt"), "lang:en_us\nonboardAccessibility:true\njoinedFirstServer:false\nresourcePacks:[\"vanilla\"]\nincompatibleResourcePacks:[\"file/MajorCraft-RU.zip\"]\nkey_key.voice_chat_group:key.keyboard.j\n", LauncherConfig.Utf8NoBom);
                 MinecraftInstaller.EnsureDefaultOptions(optsMigDir);
                 string migOptsText = File.ReadAllText(Path.Combine(optsMigDir, "options.txt"), LauncherConfig.Utf8NoBom);
-                if (!migOptsText.Contains("key_key.voice_chat_group:key.keyboard.u") || migOptsText.Contains("key_key.voice_chat_group:key.keyboard.j"))
+                if (!migOptsText.StartsWith("version:3955", StringComparison.Ordinal)
+                    || !migOptsText.Contains("lang:ru_ru")
+                    || !migOptsText.Contains("onboardAccessibility:false")
+                    || !migOptsText.Contains("joinedFirstServer:true")
+                    || !migOptsText.Contains("file/MajorCraft-RU.zip")
+                    || migOptsText.Contains("incompatibleResourcePacks:[\"file/MajorCraft-RU.zip\"]")
+                    || !migOptsText.Contains("key_key.voice_chat_group:key.keyboard.u")
+                    || migOptsText.Contains("key_key.voice_chat_group:key.keyboard.j"))
                     return 29;
 
                 // 30: Fast ModVerifyCache hit, persistence, and invalidation on file change
@@ -216,7 +251,10 @@ namespace MajorCraftLauncher
                 if (!stickyOff[0].StartsWith("https://cdn.modrinth.com")) return 31;
                 if (!stickyOn[0].StartsWith("https://world404.ru/downloads/mods/")) return 31;
 
-                // 32: Enhanced G1GC flags & custom JVM arg parser
+                // 32: Adaptive ZGC/G1GC selection for old vs modern PCs & custom JVM arg parser
+                if (GameLauncher.ShouldUseZgc(j21, true, 4096, 4)) return 32;
+                if (GameLauncher.ShouldUseZgc(j21, true, 3072, 8)) return 32;
+                if (!GameLauncher.ShouldUseZgc(j21, true, 4096, 8)) return 32;
                 var g1Args = GameLauncher.BuildGcArgs(j21, false);
                 if (!g1Args.Contains("-XX:+UseG1GC") || !g1Args.Contains("-XX:MaxGCPauseMillis=30")) return 32;
                 var customJvm = GameLauncher.ParseCustomJvmArgs("-XX:+AlwaysPreTouch \"-Dfoo=bar baz\" -Dtest=1");
@@ -227,9 +265,246 @@ namespace MajorCraftLauncher
                 if (LocalizationService.NormalizeLang("EN") != "en" || LocalizationService.NormalizeLang("unknown") != "ru") return 33;
 
                 // 34: Sanitized GitHub Bug Report URL builder
-                string bugUrl = MajorCraftLauncher.MainWindow.BuildBugReportUrl("2.3.0", "RTX 4060", 16384, "Crash at C:\\Users\\SecretUser\\log --accessToken tok123");
+                string bugUrl = MajorCraftLauncher.MainWindow.BuildBugReportUrl("2.3.3", "RTX 4060", 16384, "Crash at C:\\Users\\SecretUser\\log --accessToken tok123");
                 if (!bugUrl.StartsWith("https://github.com/Sanarakal/MajorCraft-Launcher/issues/new?") || bugUrl.Contains("SecretUser") || bugUrl.Contains("tok123"))
                     return 34;
+
+                // 35: Low-end PC client auto-tuning (renderDistance:8, Fast graphics, Sodium chunk_builder_threads:1, Blur off)
+                string lowEndDir = Path.Combine(tempDir, "low-end");
+                Directory.CreateDirectory(Path.Combine(lowEndDir, "config"));
+                MinecraftInstaller.EnsureDefaultOptions(lowEndDir);
+                File.WriteAllText(Path.Combine(lowEndDir, "config", "blur.json"), "{\"useBlur\": true}\n", LauncherConfig.Utf8NoBom);
+                MinecraftInstaller.ApplyLowEndTuning(lowEndDir, 4);
+                string lowOpts = File.ReadAllText(Path.Combine(lowEndDir, "options.txt"), LauncherConfig.Utf8NoBom);
+                string lowSod = File.ReadAllText(Path.Combine(lowEndDir, "config", "sodium-options.json"), LauncherConfig.Utf8NoBom);
+                string lowBlur = File.ReadAllText(Path.Combine(lowEndDir, "config", "blur.json"), LauncherConfig.Utf8NoBom);
+                if (!lowOpts.Contains("renderDistance:8") || !lowOpts.Contains("graphicsMode:0") || !lowOpts.Contains("entityShadows:false")
+                    || !lowSod.Contains("\"chunk_builder_threads\": 1") || !lowSod.Contains("\"leaves_quality\": \"FAST\"")
+                    || !lowBlur.Contains("\"useBlur\": false"))
+                    return 35;
+
+                // 36: CrashAnalyzer must NOT misclassify ordinary Java crashes whose System Details mention "OpenGL: ..."
+                var dNpeWithSysInfo = CrashAnalyzer.Analyze(1, "java.lang.NullPointerException: Cannot invoke method\n-- System Details --\nOpenGL: NVIDIA GeForce RTX 4060 OpenGL 3.2", null, 4096);
+                if (dNpeWithSysInfo == null || dNpeWithSysInfo.SuggestDisableShaders)
+                    return 36;
+
+                // 37: OpenUrl scheme whitelist blocks file://, javascript:, and arbitrary executables
+                if (!MajorCraftLauncher.MainWindow.IsSafeHttpUrl("https://world404.ru/cabinet")
+                    || MajorCraftLauncher.MainWindow.IsSafeHttpUrl("file:///C:/Windows/System32/calc.exe")
+                    || MajorCraftLauncher.MainWindow.IsSafeHttpUrl("javascript:alert(1)")
+                    || MajorCraftLauncher.MainWindow.IsSafeHttpUrl("C:\\Windows\\notepad.exe"))
+                    return 37;
+
+                // 38: Updater path restrictions & HTTPS-only ResolveUrl
+                string fakeUpdatesDir = Path.Combine(tempDir, "updates");
+                if (!UpdaterService.IsSafeCleanupPath(Path.Combine(fakeUpdatesDir, "MajorCraft-2.3.5.exe"), fakeUpdatesDir)
+                    || UpdaterService.IsSafeCleanupPath("C:\\Windows\\notepad.exe", fakeUpdatesDir)
+                    || UpdaterService.IsSafeApplyTargetPath("C:\\Windows\\System32\\cmd.exe")
+                    || UpdaterService.ResolveUrl("https://world404.ru", "http://world404.ru/downloads/MajorCraft.exe") != null
+                    || UpdaterService.ResolveUrl("https://world404.ru", "https://world404.ru/downloads/MajorCraft.exe") == null)
+                    return 38;
+
+                // 39: Realms JWT token redaction & non-false-positive CrashAnalyzer on normal authlib/iris startup lines
+                string jwtClean = CrashAnalyzer.SanitizeText("Failed to parse into SignedJWT: abcdef0123456789deadbeef");
+                if (jwtClean.Contains("abcdef0123456789")) return 39;
+                var dNormalAuthLog = CrashAnalyzer.Analyze(1, "[authlib-injector] Version: 1.2.8\n[INFO] Loaded net.irisshaders config\njava.lang.IllegalStateException: Custom error", null, 4096);
+                if (dNormalAuthLog == null || dNormalAuthLog.Title.IndexOf("авторизации", StringComparison.OrdinalIgnoreCase) >= 0 || dNormalAuthLog.SuggestDisableShaders)
+                    return 39;
+
+                // 40: Deep-link trailing slash normalization & Win11 UserGpuPreferences preservation
+                var reqSlash = SystemIntegrationService.ParseProtocolUri("majorcraft://play?profile=hitech/");
+                if (reqSlash == null || reqSlash.Action != "play" || reqSlash.ProfileId != "hitech")
+                    return 40;
+                string mergedGpu = GpuService.MergeHighPerfGpuPreference("AutoHDREnable=1;SwapEffectUpgradeEnable=1;");
+                if (!mergedGpu.Contains("AutoHDREnable=1") || !mergedGpu.Contains("GpuPreference=2;"))
+                    return 40;
+
+                // 41: RulesAllowWindows rejects arm64 natives on x64 Windows
+                var armRule = new object[]
+                {
+                    new System.Collections.Generic.Dictionary<string, object>
+                    {
+                        { "action", "allow" },
+                        { "os", new System.Collections.Generic.Dictionary<string, object> { { "name", "windows" }, { "arch", "arm64" } } }
+                    }
+                };
+                if (MinecraftInstaller.RulesAllowWindows(armRule))
+                    return 41;
+
+                // 42: IsWindowsX64NativeJar inspects file name only (never fails for usernames containing "x86" or "arm64")
+                if (!MinecraftInstaller.IsWindowsX64NativeJar(@"C:\Users\arm64_x86_player\AppData\Local\MajorCraft\libraries\lwjgl-natives-windows.jar")
+                    || MinecraftInstaller.IsWindowsX64NativeJar(@"C:\libs\lwjgl-natives-windows-arm64.jar")
+                    || MinecraftInstaller.IsWindowsX64NativeJar(@"C:\libs\lwjgl-natives-windows-x86.jar"))
+                    return 42;
+
+                // 43: IPv6 & IPv4 host/port parsing
+                if (MinecraftInstaller.ExtractHostFromAddress("[2001:db8::1]:25565") != "2001:db8::1"
+                    || MinecraftInstaller.ExtractHostFromAddress("world404.ru:25565") != "world404.ru"
+                    || !ServerPingService.ParseHostAndPort("[::1]:25566", out string v6Host, out int v6Port)
+                    || v6Host != "::1" || v6Port != 25566)
+                    return 43;
+
+                // 44: Empty Authenticode subject must never match as compatible
+                var emptySig1 = new AuthenticodeInfo { IsValid = true, SignerSubject = "", SignerDisplayName = "" };
+                var emptySig2 = new AuthenticodeInfo { IsValid = true, SignerSubject = "", SignerDisplayName = "" };
+                if (UpdaterService.AreSignersCompatible(emptySig1, emptySig2))
+                    return 44;
+
+                // 45: CrashAnalyzer forward-slash Windows path masking, Bearer +/= masking, and System Details boundary reset
+                string clean2 = CrashAnalyzer.SanitizeText("Path C:/Users/SecretSlash/mc Authorization: Bearer abc+def/ghi== --accessToken=eqtok999");
+                if (clean2.Contains("SecretSlash") || clean2.Contains("abc+def/ghi==") || clean2.Contains("eqtok999"))
+                    return 45;
+                var dCrashSectionReset = CrashAnalyzer.Analyze(1,
+                    "-- System Details --\nSomething\n---- Minecraft Crash Report ----\njava.lang.OutOfMemoryError: Java heap space",
+                    null, 2048);
+                if (dCrashSectionReset == null || dCrashSectionReset.Title.IndexOf("памяти", StringComparison.OrdinalIgnoreCase) < 0)
+                    return 45;
+
+                // 46: UserPreferences DataContractJsonSerializer [OnDeserializing] preserves true defaults on partial JSON
+                var partialPrefs = LauncherConfig.ReadJsonBytes<UserPreferences>(LauncherConfig.Utf8NoBom.GetBytes("{}"));
+                if (partialPrefs == null || !partialPrefs.AutoConnect || !partialPrefs.HideOnLaunch || !partialPrefs.MinimizeToTray
+                    || !partialPrefs.UseZgc || !partialPrefs.HighPerfGpu || !partialPrefs.DiscordRpc)
+                    return 46;
+
+                // 47: Full RU/EN localization parity (every key present & non-empty in both dictionaries)
+                if (!LocalizationService.ValidateCompleteness(out _))
+                    return 47;
+
+                // 48: Portal & Player 3D Passport URL builders
+                if (LauncherConfig.BuildPortalUrl("https://world404.ru/", "/forum") != "https://world404.ru/forum"
+                    || LauncherConfig.BuildPortalUrl("javascript:alert(1)", "/map/") != "https://world404.ru/map/"
+                    || LauncherConfig.BuildPlayerPassportUrl("https://world404.ru", "Alex Player") != "https://world404.ru/player/Alex%20Player")
+                    return 48;
+
+                // 49: Modpack install/update status detector (NotInstalled -> UpToDate -> UpdateAvailable)
+                var packProfile = new ServerProfile { Id = "hitech_test", PackVersion = "0.5.20", PackSha256 = "aaaa1111" };
+                var st0 = testCfg.GetPackInstallStatus(packProfile);
+                if (st0.State != PackInstallState.NotInstalled) return 49;
+                string instDir = testCfg.GetInstanceDir(packProfile);
+                LauncherConfig.WriteJson(Path.Combine(instDir, ".pack-state.json"), new PackInstanceState { PackVersion = "0.5.20", PackSha256 = "aaaa1111" });
+                var st1 = testCfg.GetPackInstallStatus(packProfile);
+                if (st1.State != PackInstallState.UpToDate) return 49;
+                packProfile.PackVersion = "0.5.21";
+                packProfile.PackSha256 = "bbbb2222";
+                var st2 = testCfg.GetPackInstallStatus(packProfile);
+                if (st2.State != PackInstallState.UpdateAvailable || st2.InstalledVersion != "0.5.20" || st2.LatestVersion != "0.5.21") return 49;
+
+                // 50: Window size validator rejects out-of-range / non-numeric input
+                if (!LauncherConfig.TryValidateWindowSize("1280", "720", out int vw, out int vh) || vw != 1280 || vh != 720
+                    || LauncherConfig.TryValidateWindowSize("400", "720", out _, out _)
+                    || LauncherConfig.TryValidateWindowSize("abc", "720", out _, out _)
+                    || LauncherConfig.TryValidateWindowSize("1280", "99999", out _, out _))
+                    return 50;
+
+                // 51: Bilingual GPU preset names (RU + EN)
+                if (!GpuService.GetPresetDisplayName(GpuService.PresetOff, rtx, "en").Contains("No Shaders")
+                    || !GpuService.GetPresetDisplayName(GpuService.PresetAuto, rtx, "en").StartsWith("Auto (")
+                    || GpuService.GetPresetShortName(GpuService.PresetOff, "en") != "No Shaders")
+                    return 51;
+
+                // 52: Verify unused legacy image assets are NOT bloated into compiled WPF .g.resources
+                using (var resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("MajorCraft.g.resources"))
+                {
+                    if (resStream != null)
+                    {
+                        using (var rr = new System.Resources.ResourceReader(resStream))
+                        {
+                            var enumerator = rr.GetEnumerator();
+                            while (enumerator.MoveNext())
+                            {
+                                string key = (enumerator.Key as string ?? "").ToLowerInvariant();
+                                if (key.Contains("hero-bg.jpg") || key.Contains("portal-squad.jpg") || key.Contains("majorcraft.ico"))
+                                    return 52;
+                            }
+                        }
+                    }
+                }
+
+                // 53: SeasonService calendar window & live server override
+                if (!SeasonService.IsWinterSeasonActive(new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc), null)
+                    || SeasonService.IsWinterSeasonActive(new DateTime(2027, 2, 10, 12, 0, 0, DateTimeKind.Utc), null)
+                    || !SeasonService.IsWinterSeasonActive(new DateTime(2027, 7, 1, 12, 0, 0, DateTimeKind.Utc), true)
+                    || SeasonService.IsWinterSeasonActive(new DateTime(2026, 12, 31, 20, 0, 0, DateTimeKind.Utc), false))
+                    return 53;
+
+                // 54: UserPreferences defaults WinterTheme=true even when deserializing legacy JSON without winterTheme key
+                var legacyWinterPrefs = LauncherConfig.ReadJsonBytes<UserPreferences>(System.Text.Encoding.UTF8.GetBytes("{\"ramMb\":4096,\"language\":\"ru\"}"));
+                if (legacyWinterPrefs == null || !legacyWinterPrefs.WinterTheme)
+                    return 54;
+
+                // 55: Bilingual Winter 2027 localization strings (RU + EN)
+                if (!LocalizationService.T("ru", "WinterBannerTitle").Contains("2027")
+                    || !LocalizationService.T("en", "WinterBannerTitle").Contains("2027")
+                    || !SeasonService.FormatBannerSubtitle("en", new DateTime(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc)).Contains("2027"))
+                    return 55;
+
+                // 56: Strict HTTPS trusted-origin allowlist rejects plaintext HTTP, spoofing subdomains, and credentials in URI
+                if (!LauncherConfig.IsTrustedOriginUrl("https://world404.ru/api/authlib-injector", false)
+                    || !LauncherConfig.IsTrustedOriginUrl("https://github.com/Sanarakal/MajorCraft-Launcher", true)
+                    || LauncherConfig.IsTrustedOriginUrl("https://github.com/Sanarakal/MajorCraft-Launcher", false)
+                    || LauncherConfig.IsTrustedOriginUrl("http://world404.ru/api/authlib-injector", false)
+                    || LauncherConfig.IsTrustedOriginUrl("https://world404.ru.evil.example/a", true)
+                    || LauncherConfig.IsTrustedOriginUrl("https://user:pass@world404.ru/a", true))
+                    return 56;
+
+                // 57: UpdaterService.ResolveUrl blocks arbitrary third-party HTTPS domains and protocol-relative paths
+                if (UpdaterService.ResolveUrl("https://world404.ru", "/downloads/MajorCraft-2.5.1.exe") != "https://world404.ru/downloads/MajorCraft-2.5.1.exe"
+                    || UpdaterService.ResolveUrl("https://world404.ru", "https://evil.example/MajorCraft.exe") != null
+                    || UpdaterService.ResolveUrl("https://world404.ru", "//evil.example/MajorCraft.exe") != null
+                    || UpdaterService.ResolveUrl("http://world404.ru", "/downloads/MajorCraft.exe") != null)
+                    return 57;
+
+                // 58: UpdaterService.AreSignersCompatible rejects unrelated SignPath Foundation projects
+                var sigMine = new AuthenticodeInfo { IsValid = true, SignerSubject = "CN=MajorCraft Launcher, O=SignPath Foundation", SignerDisplayName = "MajorCraft Launcher" };
+                var sigOther = new AuthenticodeInfo { IsValid = true, SignerSubject = "CN=Other OSS Project, O=SignPath Foundation", SignerDisplayName = "Other OSS Project" };
+                if (UpdaterService.AreSignersCompatible(sigMine, sigOther)
+                    || !UpdaterService.AreSignersCompatible(sigMine, new AuthenticodeInfo { IsValid = true, SignerSubject = sigMine.SignerSubject, SignerDisplayName = sigMine.SignerDisplayName }))
+                    return 58;
+
+                // 59: MinecraftInstaller strict version/hash/mainClass/ExtraJvmArgs allowlist guards
+                if (!MinecraftInstaller.IsSafeVersionToken("1.21.1")
+                    || MinecraftInstaller.IsSafeVersionToken("../evil")
+                    || MinecraftInstaller.IsSafeVersionToken("1.21\\..\\x")
+                    || !MinecraftInstaller.IsSafeHexHash("0123456789abcdef0123456789abcdef01234567", 40)
+                    || MinecraftInstaller.IsSafeHexHash("../0123456789abcdef0123456789abcdef01234", 40)
+                    || !MinecraftInstaller.IsSafeMainClass("net.fabricmc.loader.impl.launch.knot.KnotClient")
+                    || MinecraftInstaller.IsSafeMainClass("-javaagent:evil.jar")
+                    || !MinecraftInstaller.IsSafeFabricExtraJvmArg("-DFabricMcEmu=net.minecraft.client.main.Main")
+                    || MinecraftInstaller.IsSafeFabricExtraJvmArg("-javaagent:C:\\evil.jar")
+                    || MinecraftInstaller.IsSafeFabricExtraJvmArg("-XX:OnOutOfMemoryError=calc.exe"))
+                    return 59;
+
+                // 60: GameLauncher strips control chars (\0/\r/\n/\v) and safely quotes \r/\v
+                if (GameLauncher.SanitizeLaunchArg("world404.ru\r\n-javaagent:x\0") != "world404.ru-javaagent:x"
+                    || GameLauncher.SanitizeLaunchArg(null) != ""
+                    || GameLauncher.QuoteArgument("a\rb") != "\"a\rb\""
+                    || GameLauncher.QuoteArgument("a\vb") != "\"a\vb\"")
+                    return 60;
+
+                // 61: SafeCombineUnderRoot blocks path traversal on cache & version directories
+                bool blockedTraversal = false;
+                try { LauncherConfig.SafeCombineUnderRoot(tempDir, "..\\escape.jar"); }
+                catch (Exception) { blockedTraversal = true; }
+                if (!blockedTraversal) return 61;
+
+                // 62: ReadStreamWithCap enforces strict byte limit (zip-bomb / OOM guard)
+                using (var okStream = new MemoryStream(new byte[128]))
+                {
+                    if (MinecraftInstaller.ReadStreamWithCap(okStream, 256, "self-test").Length != 128)
+                        return 62;
+                }
+                bool blockedOverflow = false;
+                using (var bigStream = new MemoryStream(new byte[300]))
+                {
+                    try { MinecraftInstaller.ReadStreamWithCap(bigStream, 256, "self-test-overflow"); }
+                    catch (InvalidDataException) { blockedOverflow = true; }
+                }
+                if (!blockedOverflow) return 62;
+
+                // 63: Named Pipe IPC server enforces bounded read timeout
+                int ipcTimeout = SystemIntegrationService.IpcReadTimeoutMs;
+                if (ipcTimeout < 500 || ipcTimeout > 5000)
+                    return 63;
 
                 return 0;
             }

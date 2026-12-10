@@ -18,16 +18,17 @@ namespace MajorCraftLauncher.Core
 
     public static class CrashAnalyzer
     {
-        private static readonly Regex TokenArgRegex = new Regex(@"(--accessToken\s+)(""[^""]+""|\S+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex BearerRegex = new Regex(@"(Bearer\s+)[A-Za-z0-9._\-]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex TokenArgRegex = new Regex(@"(--accessToken(?:\s+|=))(""[^""]+""|\S+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex BearerRegex = new Regex(@"(Bearer\s+)[A-Za-z0-9._\-+/=]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex CookieSessionRegex = new Regex(@"(vg_session=)[^;\s""']+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex JsonSecretRegex = new Regex(@"(""(?:accessToken|clientToken|password|protectedAccessToken)""\s*:\s*"")[^""]*("")", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex WindowsUserPathRegex = new Regex(@"([A-Za-z]:\\Users\\)([^\\/:*?""<>|\r\n]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RealmsJwtRegex = new Regex(@"(Failed to parse into SignedJWT:\s*)[A-Za-z0-9._\-]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex WindowsUserPathRegex = new Regex(@"([A-Za-z]:[\\/]Users[\\/])([^\\/:*?""<>|\r\n]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        public static CrashDiagnosis Analyze(int exitCode, string consoleLog, string instanceDir, int allocatedRamMb, bool earlyCrash = false)
+        public static CrashDiagnosis Analyze(int exitCode, string consoleLog, string instanceDir, int allocatedRamMb, bool earlyCrash = false, DateTime? gameStartedUtc = null)
         {
             string combined = consoleLog ?? "";
-            string latestCrashFile = FindRecentCrashReport(instanceDir);
+            string latestCrashFile = FindRecentCrashReport(instanceDir, gameStartedUtc);
             if (!string.IsNullOrEmpty(latestCrashFile))
             {
                 try
@@ -39,12 +40,12 @@ namespace MajorCraftLauncher.Core
                 catch { }
             }
 
-            if (ContainsAny(combined, "Unrecognized VM option 'ZGenerational'", "UseZGC", "Error: Could not create the Java Virtual Machine"))
+            if (ContainsAny(combined, "Unrecognized VM option 'ZGenerational'", "Unrecognized VM option 'UseZGC'", "Error: Could not create the Java Virtual Machine"))
             {
                 return new CrashDiagnosis
                 {
                     Title = "Ошибка флагов виртуальной машины Java (GC)",
-                    Advice = "Выбранная Java не поддерживает текущие флаги ZGC. Нажми «Переключить на G1GC» или очисти путь к своей Java в настройках, чтобы использовать встроенную Temurin 21.",
+                    Advice = "Выбранная Java не поддерживает текущие флаги ZGC. Нажми «На G1GC и запустить» ниже или очисти путь к своей Java в «Опциях», чтобы использовать встроенную Temurin 21.",
                     CrashReportPath = latestCrashFile,
                     SuggestG1Gc = true
                 };
@@ -55,33 +56,37 @@ namespace MajorCraftLauncher.Core
                 return new CrashDiagnosis
                 {
                     Title = "Не хватило оперативной памяти (ОЗУ)",
-                    Advice = string.Format("Сейчас выделено {0} МБ. Открой вкладку «Настройки» и увеличь ОЗУ до 3072–4096 МБ (либо поставь 0 для автоподбора).", allocatedRamMb),
+                    Advice = string.Format("Сейчас выделено {0} МБ. Открой вкладку «Опции» и увеличь ОЗУ до 3072–4096 МБ (либо поставь 0 для автоподбора).", allocatedRamMb),
                     CrashReportPath = latestCrashFile
                 };
             }
 
-            if (ContainsAny(combined, "GLFW error", "WGL:", "OpenGL", "Pixel format not accelerated", "ig75icd", "atio6axx", "nvoglv64", "iris.shaderpack", "net.irisshaders", "complementary"))
+            if (ContainsAny(combined, "ModResolutionException", "Incompatible mods found", "MixinApplyError", "MixinTransformerError", "NoSuchMethodError", "NoClassDefFoundError"))
+            {
+                return new CrashDiagnosis
+                {
+                    Title = "Конфликт версий модов",
+                    Advice = "Открой вкладку «Моды» и нажми «Починить» (или «Починить файлы клиента» в «Опциях») — лаунчер восстановит официальные файлы сборки без потери миров.",
+                    CrashReportPath = latestCrashFile
+                };
+            }
+
+            string errorSection = ExtractErrorSection(combined);
+
+            if (ContainsAny(combined, "GLFW error", "WGL:", "OpenGL error", "GL_OUT_OF_MEMORY", "GL_INVALID_", "Pixel format not accelerated", "ig75icd", "atio6axx", "nvoglv64", "iris.shaderpack")
+                || ContainsAny(errorSection, "net.irisshaders", "complementary"))
             {
                 return new CrashDiagnosis
                 {
                     Title = "Ошибка видеодрайвера OpenGL / шейдеров Iris",
-                    Advice = "Попробуй нажать «Без шейдеров» ниже для безопасного запуска или обнови драйвер видеокарты (NVIDIA / AMD / Intel).",
+                    Advice = "Попробуй нажать «Без шейдеров и запустить» ниже или обнови драйвер видеокарты (NVIDIA / AMD / Intel).",
                     CrashReportPath = latestCrashFile,
                     SuggestDisableShaders = true
                 };
             }
 
-            if (ContainsAny(combined, "ModResolutionException", "Incompatible mods found", "MixinApplyError", "MixinTransformerError"))
-            {
-                return new CrashDiagnosis
-                {
-                    Title = "Конфликт версий модов",
-                    Advice = "Открой «Сборка и моды» и нажми «Починить клиент» — лаунчер проверит и восстановит официальные файлы сборки без потери твоих миров.",
-                    CrashReportPath = latestCrashFile
-                };
-            }
-
-            if (ContainsAny(combined, "authlib-injector", "Invalid session", "401 Unauthorized", "ForbiddenOperationException"))
+            if (ContainsAny(combined, "Invalid session", "401 Unauthorized", "ForbiddenOperationException")
+                || ContainsAny(errorSection, "[authlib-injector] [ERROR]", "moe.yushi.authlibinjector"))
             {
                 return new CrashDiagnosis
                 {
@@ -91,7 +96,7 @@ namespace MajorCraftLauncher.Core
                 };
             }
 
-            if (ContainsAny(combined, "UnknownHostException", "ConnectException", "SocketTimeoutException", "SSLHandshakeException"))
+            if (ContainsAny(errorSection, "UnknownHostException", "ConnectException", "SocketTimeoutException", "SSLHandshakeException"))
             {
                 return new CrashDiagnosis
                 {
@@ -106,7 +111,7 @@ namespace MajorCraftLauncher.Core
                 return new CrashDiagnosis
                 {
                     Title = "Аварийное завершение графики / драйвера (код " + exitCode + ")",
-                    Advice = "Часто вызывается несовместимостью шейдеров, устаревшим видеодрайвером или оверлеями (RivaTuner / Discord). Попробуй кнопку «Без шейдеров» ниже.",
+                    Advice = "Часто вызывается несовместимостью шейдеров, устаревшим видеодрайвером или оверлеями (RivaTuner / Discord). Попробуй кнопку «Без шейдеров и запустить» ниже.",
                     CrashReportPath = latestCrashFile,
                     SuggestDisableShaders = true
                 };
@@ -115,7 +120,7 @@ namespace MajorCraftLauncher.Core
             return new CrashDiagnosis
             {
                 Title = "Minecraft завершился с ошибкой (код " + exitCode + ")",
-                Advice = "Нажми «ZIP-отчёт» или «Диагностика» и отправь администратору — токены и имя пользователя Windows автоматически скрыты.",
+                Advice = "Нажми «ZIP-отчёт» или «Консоль» и отправь отчёт администратору — токены и имя пользователя Windows автоматически скрыты.",
                 CrashReportPath = latestCrashFile,
                 SuggestDisableShaders = earlyCrash
             };
@@ -128,8 +133,45 @@ namespace MajorCraftLauncher.Core
             s = BearerRegex.Replace(s, "$1[REDACTED]");
             s = CookieSessionRegex.Replace(s, "$1[REDACTED]");
             s = JsonSecretRegex.Replace(s, "$1[REDACTED]$2");
+            s = RealmsJwtRegex.Replace(s, "$1[REDACTED]");
             s = WindowsUserPathRegex.Replace(s, "$1[USER]");
             return s;
+        }
+
+        private static string ExtractErrorSection(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            var sb = new StringBuilder();
+            using (var sr = new StringReader(text))
+            {
+                string line;
+                bool inSystemDetails = false;
+                while ((line = sr.ReadLine()) != null)
+                {
+                    if (line.IndexOf("---- Minecraft Crash Report ----", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        inSystemDetails = false;
+                        continue;
+                    }
+                    if (line.IndexOf("-- System Details --", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        inSystemDetails = true;
+                        continue;
+                    }
+                    if (inSystemDetails) continue;
+                    if (line.IndexOf("Exception", StringComparison.OrdinalIgnoreCase) >= 0
+                        || line.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0
+                        || line.IndexOf("Caused by:", StringComparison.OrdinalIgnoreCase) >= 0
+                        || line.StartsWith("\tat ", StringComparison.Ordinal)
+                        || line.StartsWith("    at ", StringComparison.Ordinal)
+                        || line.IndexOf("/ERROR]", StringComparison.OrdinalIgnoreCase) >= 0
+                        || line.IndexOf("[STDERR]", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        sb.AppendLine(line);
+                    }
+                }
+            }
+            return sb.ToString();
         }
 
         public static void CreateDiagnosticsZip(
@@ -196,7 +238,7 @@ namespace MajorCraftLauncher.Core
             catch { }
         }
 
-        public static string FindRecentCrashReport(string instanceDir)
+        public static string FindRecentCrashReport(string instanceDir, DateTime? minWriteTimeUtc = null)
         {
             if (string.IsNullOrWhiteSpace(instanceDir)) return null;
             string dir = Path.Combine(instanceDir, "crash-reports");
@@ -208,7 +250,10 @@ namespace MajorCraftLauncher.Core
                     .OrderByDescending(f => f.LastWriteTimeUtc)
                     .FirstOrDefault();
                 if (recent != null && (DateTime.UtcNow - recent.LastWriteTimeUtc) < TimeSpan.FromMinutes(10))
-                    return recent.FullName;
+                {
+                    if (!minWriteTimeUtc.HasValue || recent.LastWriteTimeUtc >= minWriteTimeUtc.Value.AddSeconds(-2))
+                        return recent.FullName;
+                }
             }
             catch { }
             return null;

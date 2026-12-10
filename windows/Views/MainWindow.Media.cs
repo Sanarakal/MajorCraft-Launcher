@@ -16,49 +16,87 @@ namespace MajorCraftLauncher
 {
     public partial class MainWindow
     {
-        private void RefreshMediaTab()
+        private int mediaRefreshGeneration;
+
+        private static BitmapImage LoadBitmapFromFileNonLocking(string fullPath, int decodePixelWidth = 0)
         {
-            if (MediaScreenshotsPanel == null || currentProfile == null) return;
-            string instanceDir = config.GetInstanceDir(currentProfile);
-            string screenshotsDir = Path.Combine(instanceDir, "screenshots");
-            string shadersDir = Path.Combine(instanceDir, "shaderpacks");
-            string packsDir = Path.Combine(instanceDir, "resourcepacks");
-            string savesDir = Path.Combine(instanceDir, "saves");
-
-            // 1. Screenshots gallery (latest 24 PNGs)
-            MediaScreenshotsPanel.Children.Clear();
-            var shots = Directory.Exists(screenshotsDir)
-                ? Directory.GetFiles(screenshotsDir, "*.png")
-                    .Select(p => new FileInfo(p))
-                    .OrderByDescending(f => f.LastWriteTimeUtc)
-                    .Take(24)
-                    .ToList()
-                : new List<FileInfo>();
-
-            MediaEmptyText.Visibility = shots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var fi in shots)
+            using (var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                MediaScreenshotsPanel.Children.Add(BuildScreenshotCard(fi));
+                var bi = new BitmapImage();
+                bi.BeginInit();
+                if (decodePixelWidth > 0) bi.DecodePixelWidth = decodePixelWidth;
+                bi.CacheOption = BitmapCacheOption.OnLoad;
+                bi.StreamSource = fs;
+                bi.EndInit();
+                bi.Freeze();
+                return bi;
             }
-
-            // 2. Shaderpacks, Resourcepacks, Saves summaries
-            var shaders = Directory.Exists(shadersDir)
-                ? Directory.GetFiles(shadersDir, "*.zip").Select(Path.GetFileName).OrderBy(x => x).ToList()
-                : new List<string>();
-            var packs = Directory.Exists(packsDir)
-                ? Directory.GetFiles(packsDir, "*.zip").Select(Path.GetFileName).OrderBy(x => x).ToList()
-                : new List<string>();
-            var worlds = Directory.Exists(savesDir)
-                ? Directory.GetDirectories(savesDir).Select(Path.GetFileName).OrderBy(x => x).ToList()
-                : new List<string>();
-
-            MediaShadersSummary.Text = shaders.Count > 0 ? string.Join("\n", shaders) : "Нет установленных шейдеров";
-            MediaResourcePacksSummary.Text = packs.Count > 0 ? string.Join("\n", packs) : "Нет ресурспаков";
-            MediaWorldsSummary.Text = worlds.Count > 0 ? string.Join("\n", worlds) : "Нет одиночных миров";
-            MediaStatsPill.Text = string.Format("{0} скрин. · {1} шейд. · {2} мир.", shots.Count, shaders.Count, worlds.Count);
         }
 
-        private UIElement BuildScreenshotCard(FileInfo fi)
+        private async void RefreshMediaTab()
+        {
+            if (MediaScreenshotsPanel == null || currentProfile == null) return;
+            try
+            {
+                int gen = ++mediaRefreshGeneration;
+                string instanceDir = config.GetInstanceDir(currentProfile);
+                string screenshotsDir = Path.Combine(instanceDir, "screenshots");
+                string shadersDir = Path.Combine(instanceDir, "shaderpacks");
+                string packsDir = Path.Combine(instanceDir, "resourcepacks");
+                string savesDir = Path.Combine(instanceDir, "saves");
+
+                var scan = await Task.Run(() =>
+                {
+                    var allShotFiles = Directory.Exists(screenshotsDir)
+                        ? Directory.GetFiles(screenshotsDir, "*.png")
+                        : new string[0];
+                    var shots = allShotFiles
+                        .Select(p => new FileInfo(p))
+                        .OrderByDescending(f => f.LastWriteTimeUtc)
+                        .Take(24)
+                        .Select(fi =>
+                        {
+                            BitmapImage thumb = null;
+                            try { thumb = LoadBitmapFromFileNonLocking(fi.FullName, 320); }
+                            catch { }
+                            return Tuple.Create(fi, thumb);
+                        })
+                        .ToList();
+
+                    var shaders = Directory.Exists(shadersDir)
+                        ? Directory.GetFiles(shadersDir, "*.zip").Select(Path.GetFileName).OrderBy(x => x).ToList()
+                        : new List<string>();
+                    var packs = Directory.Exists(packsDir)
+                        ? Directory.GetFiles(packsDir, "*.zip").Select(Path.GetFileName).OrderBy(x => x).ToList()
+                        : new List<string>();
+                    var worlds = Directory.Exists(savesDir)
+                        ? Directory.GetDirectories(savesDir).Select(Path.GetFileName).OrderBy(x => x).ToList()
+                        : new List<string>();
+                    return Tuple.Create(allShotFiles.Length, shots, shaders, packs, worlds);
+                });
+
+                if (gen != mediaRefreshGeneration) return;
+
+                MediaScreenshotsPanel.Children.Clear();
+                MediaEmptyText.Visibility = scan.Item2.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                foreach (var pair in scan.Item2)
+                {
+                    MediaScreenshotsPanel.Children.Add(BuildScreenshotCard(pair.Item1, pair.Item2));
+                }
+
+                string lang = LocalizationService.NormalizeLang(config?.Preferences?.Language);
+                MediaShadersSummary.Text = scan.Item3.Count > 0 ? string.Join("\n", scan.Item3) : LocalizationService.T(lang, "MediaNoShaders");
+                MediaResourcePacksSummary.Text = scan.Item4.Count > 0 ? string.Join("\n", scan.Item4) : LocalizationService.T(lang, "MediaNoPacks");
+                MediaWorldsSummary.Text = scan.Item5.Count > 0 ? string.Join("\n", scan.Item5) : LocalizationService.T(lang, "MediaNoWorlds");
+                MediaStatsPill.Text = LocalizationService.F(lang, "MediaStatsFmt", scan.Item1, scan.Item3.Count, scan.Item4.Count, scan.Item5.Count);
+            }
+            catch (Exception ex)
+            {
+                AppendLog("[Media] Ошибка обновления вкладки: " + ex.Message);
+            }
+        }
+
+        private UIElement BuildScreenshotCard(FileInfo fi, BitmapImage preloadedThumb)
         {
             var card = new Border
             {
@@ -75,18 +113,11 @@ namespace MajorCraftLauncher
 
             var stack = new StackPanel();
             var imgHost = new Border { Height = 126, Background = (Brush)FindResource("BgBrush"), ClipToBounds = true };
-            try
+            if (preloadedThumb != null)
             {
-                var bi = new BitmapImage();
-                bi.BeginInit();
-                bi.UriSource = new Uri(fi.FullName);
-                bi.DecodePixelWidth = 320;
-                bi.CacheOption = BitmapCacheOption.OnLoad;
-                bi.EndInit();
-                bi.Freeze();
-                imgHost.Child = new Image { Source = bi, Stretch = Stretch.UniformToFill };
+                imgHost.Child = new Image { Source = preloadedThumb, Stretch = Stretch.UniformToFill };
             }
-            catch
+            else
             {
                 imgHost.Child = new TextBlock { Text = "PNG", Foreground = Brushes.Gray, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             }
@@ -107,37 +138,60 @@ namespace MajorCraftLauncher
             Grid.SetColumn(nameTxt, 0);
             footer.Children.Add(nameTxt);
 
+            string lang = LocalizationService.NormalizeLang(config?.Preferences?.Language);
+            var actionsPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var copyBtn = new Button
             {
-                Content = "Коп.",
+                Content = LocalizationService.T(lang, "MediaCopyBtn"),
                 Style = (Style)FindResource("BtnGlass"),
                 Padding = new Thickness(7, 2, 7, 2),
                 FontSize = 10,
                 Margin = new Thickness(6, 0, 0, 0),
-                ToolTip = "Скопировать скриншот в буфер обмена"
+                ToolTip = LocalizationService.T(lang, "MediaCopyTip")
             };
             copyBtn.Click += (s, e) =>
             {
                 e.Handled = true;
                 try
                 {
-                    var fullImg = new BitmapImage();
-                    fullImg.BeginInit();
-                    fullImg.UriSource = new Uri(fi.FullName);
-                    fullImg.CacheOption = BitmapCacheOption.OnLoad;
-                    fullImg.EndInit();
-                    fullImg.Freeze();
+                    var fullImg = LoadBitmapFromFileNonLocking(fi.FullName);
                     Clipboard.SetImage(fullImg);
-                    ShowToast("Скриншот скопирован в буфер обмена!");
+                    ShowToast(lang == "en" ? "Screenshot copied to clipboard!" : "Скриншот скопирован в буфер обмена!");
                 }
-                catch (Exception ex) { ShowToast("Ошибка: " + ex.Message, isError: true); }
+                catch (Exception ex) { ShowToast((lang == "en" ? "Error: " : "Ошибка: ") + ex.Message, isError: true); }
             };
-            Grid.SetColumn(copyBtn, 1);
-            footer.Children.Add(copyBtn);
+            var delBtn = new Button
+            {
+                Content = "✕",
+                Style = (Style)FindResource("WinCtrlBtn"),
+                Width = 22,
+                Height = 22,
+                FontSize = 10,
+                Margin = new Thickness(3, 0, 0, 0),
+                ToolTip = LocalizationService.T(lang, "MediaDeleteTip")
+            };
+            delBtn.Click += (s, e) =>
+            {
+                e.Handled = true;
+                string prompt = LocalizationService.F(lang, "MediaDeleteConfirmFmt", fi.Name);
+                if (MessageBox.Show(this, prompt, LocalizationService.T(lang, "BrandTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                    return;
+                try
+                {
+                    if (File.Exists(fi.FullName)) File.Delete(fi.FullName);
+                    ShowToast(LocalizationService.T(lang, "MediaDeletedToast"));
+                    RefreshMediaTab();
+                }
+                catch (Exception ex) { ShowToast((lang == "en" ? "Error: " : "Ошибка: ") + ex.Message, isError: true); }
+            };
+            actionsPanel.Children.Add(copyBtn);
+            actionsPanel.Children.Add(delBtn);
+            Grid.SetColumn(actionsPanel, 1);
+            footer.Children.Add(actionsPanel);
             stack.Children.Add(footer);
 
             card.Child = stack;
-            card.MouseLeftButtonUp += (s, e) => OpenUrl(fi.FullName);
+            card.MouseLeftButtonUp += (s, e) => OpenLocalScreenshot(fi.FullName);
             card.MouseEnter += (s, e) => card.BorderBrush = (Brush)FindResource("VioletBrush");
             card.MouseLeave += (s, e) => card.BorderBrush = (Brush)FindResource("LineBrush");
             return card;
@@ -165,6 +219,16 @@ namespace MajorCraftLauncher
 
         private async void BackupWorlds_Click(object sender, RoutedEventArgs e)
         {
+            if (isBackingUpWorlds)
+            {
+                ShowToast("Резервная копия уже создаётся…");
+                return;
+            }
+            if (IsGameRunning)
+            {
+                ShowToast("Сначала закрой Minecraft, чтобы не повредить миры при копировании.", isError: true);
+                return;
+            }
             string savesDir = Path.Combine(config.GetInstanceDir(currentProfile), "saves");
             if (!Directory.Exists(savesDir) || Directory.GetDirectories(savesDir).Length == 0)
             {
@@ -177,19 +241,33 @@ namespace MajorCraftLauncher
                 Filter = "ZIP-архив (*.zip)|*.zip"
             };
             if (dlg.ShowDialog(this) != true) return;
+            isBackingUpWorlds = true;
             try
             {
                 ShowToast("Создаём резервную копию миров…");
+                string targetZip = dlg.FileName;
+                string tmpZip = targetZip + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 await Task.Run(() =>
                 {
-                    if (File.Exists(dlg.FileName)) File.Delete(dlg.FileName);
-                    ZipFile.CreateFromDirectory(savesDir, dlg.FileName, CompressionLevel.Optimal, false);
+                    try
+                    {
+                        ZipFile.CreateFromDirectory(savesDir, tmpZip, CompressionLevel.Optimal, false);
+                        LauncherConfig.AtomicMoveFile(tmpZip, targetZip);
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
+                    }
                 });
                 ShowToast("Бэкап миров сохранён!");
             }
             catch (Exception ex)
             {
                 ShowToast("Ошибка бэкапа: " + ex.Message, isError: true);
+            }
+            finally
+            {
+                isBackingUpWorlds = false;
             }
         }
     }

@@ -11,6 +11,60 @@ namespace MajorCraftLauncher
 {
     public partial class MainWindow
     {
+        private int skinLoadGeneration;
+
+        private string GetSkinCacheDir()
+        {
+            string dir = Path.Combine(config.DataDir, "cache", "skins");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        private static string BuildSafeTextureCachePath(string cacheDir, string uuid, string suffix)
+        {
+            if (string.IsNullOrWhiteSpace(uuid) || string.IsNullOrWhiteSpace(suffix)) return null;
+            string safeId = uuid.Replace("-", "").Trim();
+            if (safeId.Length < 16 || safeId.Length > 64) return null;
+            foreach (char c in safeId)
+            {
+                bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!isHex) return null;
+            }
+            string safeSuffix = suffix.Trim();
+            if (safeSuffix.Length == 0 || safeSuffix.Length > 24) return null;
+            foreach (char c in safeSuffix)
+            {
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+                if (!ok) return null;
+            }
+            return LauncherConfig.SafeCombineUnderRoot(cacheDir, safeId + "_" + safeSuffix + ".png");
+        }
+
+        private byte[] TryReadCachedTexture(string uuid, string suffix)
+        {
+            try
+            {
+                string path = BuildSafeTextureCachePath(GetSkinCacheDir(), uuid, suffix);
+                if (!string.IsNullOrEmpty(path) && File.Exists(path)) return File.ReadAllBytes(path);
+            }
+            catch { }
+            return null;
+        }
+
+        private void TryWriteCachedTexture(string uuid, string suffix, byte[] bytes)
+        {
+            try
+            {
+                string path = BuildSafeTextureCachePath(GetSkinCacheDir(), uuid, suffix);
+                if (string.IsNullOrEmpty(path)) return;
+                if (bytes != null && bytes.Length > 32)
+                    LauncherConfig.AtomicWriteBytes(path, bytes);
+                else if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch { }
+        }
+
         private void UpdateAccountUi()
         {
             string lang = config.Preferences?.Language;
@@ -50,6 +104,10 @@ namespace MajorCraftLauncher
 
         private async Task ValidateSavedSessionAsync(ActiveAccount acc)
         {
+            string prevSkinUrl = acc.SkinUrl;
+            string prevCapeUrl = acc.CapeUrl;
+            string prevModel = acc.SkinModel;
+
             bool ok = await authService.ValidateOrRefreshAsync(acc);
             if (!ok)
             {
@@ -66,19 +124,57 @@ namespace MajorCraftLauncher
                 });
                 return;
             }
-            config.SaveSession(acc);
-            await LoadSkinAndAvatarAsync(acc, forceRefresh: false);
+            bool stillActive = false;
+            Dispatcher.Invoke(() =>
+            {
+                stillActive = ReferenceEquals(currentAccount, acc);
+                if (stillActive) config.SaveSession(acc);
+            });
+            if (!stillActive) return;
+
+            bool textureChanged = !string.Equals(prevSkinUrl, acc.SkinUrl, StringComparison.Ordinal)
+                || !string.Equals(prevCapeUrl, acc.CapeUrl, StringComparison.Ordinal)
+                || !string.Equals(prevModel, acc.SkinModel, StringComparison.OrdinalIgnoreCase);
+            if (textureChanged)
+                await LoadSkinAndAvatarAsync(acc, forceRefresh: false);
         }
 
         private async Task LoadSkinAndAvatarAsync(ActiveAccount acc, bool forceRefresh)
         {
             if (acc == null) return;
+            int gen = ++skinLoadGeneration;
+
+            if (!forceRefresh)
+            {
+                var cached = await Task.Run(() => Tuple.Create(
+                    TryReadCachedTexture(acc.Uuid, "skin"),
+                    TryReadCachedTexture(acc.Uuid, "cape")));
+                if (cached.Item1 != null && gen == skinLoadGeneration)
+                {
+                    var cachedHead = await authService.LoadAvatarHeadAsync(acc, cached.Item1);
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (gen != skinLoadGeneration || !ReferenceEquals(currentAccount, acc)) return;
+                        ProfileAvatarImg.Source = cachedHead;
+                        Skin3DViewer.SetSkin(cached.Item1, acc.SkinModel, cached.Item2);
+                    });
+                }
+            }
+
             byte[] skinBytes = await authService.DownloadSkinBytesAsync(acc, forceRefresh);
             byte[] capeBytes = await authService.DownloadCapeBytesAsync(acc, forceRefresh);
+            if (gen != skinLoadGeneration) return;
+
+            _ = Task.Run(() =>
+            {
+                if (skinBytes != null) TryWriteCachedTexture(acc.Uuid, "skin", skinBytes);
+                TryWriteCachedTexture(acc.Uuid, "cape", capeBytes);
+            });
+
             var headBmp = await authService.LoadAvatarHeadAsync(acc, skinBytes);
             Dispatcher.Invoke(() =>
             {
-                if (!ReferenceEquals(currentAccount, acc)) return;
+                if (gen != skinLoadGeneration || !ReferenceEquals(currentAccount, acc)) return;
                 ProfileAvatarImg.Source = headBmp;
                 Skin3DViewer.SetSkin(skinBytes, acc.SkinModel, capeBytes);
                 bool isSlim = string.Equals(acc.SkinModel, "slim", StringComparison.OrdinalIgnoreCase);
@@ -91,10 +187,17 @@ namespace MajorCraftLauncher
         private async void RefreshSkin_Click(object sender, RoutedEventArgs e)
         {
             if (currentAccount == null) return;
-            ShowToast("Обновляем 3D-скин с world404.ru…");
-            await LoadSkinAndAvatarAsync(currentAccount, forceRefresh: true);
-            config.SaveSession(currentAccount);
-            ShowToast("Скин обновлён!");
+            try
+            {
+                ShowToast("Обновляем 3D-скин с world404.ru…");
+                await LoadSkinAndAvatarAsync(currentAccount, forceRefresh: true);
+                config.SaveSession(currentAccount);
+                ShowToast("Скин обновлён!");
+            }
+            catch (Exception ex)
+            {
+                ShowToast("Не удалось обновить скин: " + ex.Message, isError: true);
+            }
         }
 
         private void SkinPose_Click(object sender, RoutedEventArgs e)
@@ -110,13 +213,13 @@ namespace MajorCraftLauncher
             if (currentAccount == null) return;
             var dlg = new OpenFileDialog
             {
-                Title = "Выбери PNG-файл скина (64×64, 64×32 или 128×128)",
+                Title = "Выбери PNG-файл скина (64×64 .. 1024×1024 или 2:1, до 1 МБ)",
                 Filter = "PNG Скин (*.png)|*.png"
             };
             if (dlg.ShowDialog(this) != true) return;
             try
             {
-                byte[] bytes = File.ReadAllBytes(dlg.FileName);
+                byte[] bytes = await Task.Run(() => File.ReadAllBytes(dlg.FileName));
                 bool isSlim = string.Equals(currentAccount.SkinModel, "slim", StringComparison.OrdinalIgnoreCase);
                 ShowToast("Загружаем скин на world404.ru…");
                 await authService.UploadSkinAsync(currentAccount, config.Bootstrap.SiteUrl, bytes, isSlim);
@@ -159,6 +262,9 @@ namespace MajorCraftLauncher
                     return;
                 }
                 var menu = new ContextMenu();
+                var uploadItem = new MenuItem { Header = "⬆ Загрузить свой HD-плащ (PNG/JPG)…" };
+                uploadItem.Click += async (s2, e2) => await UploadCustomCapeFromDialogAsync();
+                menu.Items.Add(uploadItem);
                 var removeItem = new MenuItem { Header = "Без плаща" };
                 removeItem.Click += async (s2, e2) => await ApplyCapeChoiceAsync(null, "Плащ снят");
                 menu.Items.Add(removeItem);
@@ -179,6 +285,31 @@ namespace MajorCraftLauncher
 
                 menu.PlacementTarget = sender as UIElement;
                 menu.IsOpen = true;
+            }
+            catch (Exception ex)
+            {
+                ShowToast(ex.Message, isError: true);
+            }
+        }
+
+        private async Task UploadCustomCapeFromDialogAsync()
+        {
+            if (currentAccount == null) return;
+            var dlg = new OpenFileDialog
+            {
+                Title = "Выбери картинку или готовый 2:1 HD-плащ (PNG/JPG)",
+                Filter = "Изображения (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                byte[] bytes = await Task.Run(() => File.ReadAllBytes(dlg.FileName));
+                ShowToast("Готовим и загружаем HD-плащ на world404.ru…");
+                await authService.UploadCustomCapeAsync(currentAccount, config.Bootstrap.SiteUrl, bytes);
+                config.SaveSession(currentAccount);
+                Skin3DViewer.SetPose("back");
+                await LoadSkinAndAvatarAsync(currentAccount, forceRefresh: true);
+                ShowToast("Свой HD-плащ установлен!");
             }
             catch (Exception ex)
             {

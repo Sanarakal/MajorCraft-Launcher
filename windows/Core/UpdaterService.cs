@@ -1,9 +1,11 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,17 +35,51 @@ namespace MajorCraftLauncher.Core
     {
         private static readonly HttpClient Http = CreateHttpClient();
 
+        private const long MaxUpdateExeBytes = 100L * 1024 * 1024;
+
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            var handler = new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+            };
+            var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(3) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/" + GetCurrentVersionString());
             return client;
+        }
+
+        private static async Task<HttpResponseMessage> SendTrustedGetAsync(string initialUrl, bool allowGitHub, HttpCompletionOption completionOption, CancellationToken ct)
+        {
+            string currentUrl = initialUrl;
+            for (int hop = 0; hop <= 5; hop++)
+            {
+                if (!LauncherConfig.IsTrustedOriginUrl(currentUrl, allowGitHub))
+                    throw new InvalidOperationException("Заблокирован переход на недоверенный адрес обновления.");
+
+                var req = new HttpRequestMessage(HttpMethod.Get, currentUrl);
+                var resp = await Http.SendAsync(req, completionOption, ct).ConfigureAwait(false);
+                req.Dispose();
+
+                int code = (int)resp.StatusCode;
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
+                {
+                    Uri loc = resp.Headers.Location;
+                    resp.Dispose();
+                    if (loc == null) throw new InvalidOperationException("Пустой редирект сервера обновлений.");
+                    Uri nextUri = loc.IsAbsoluteUri ? loc : new Uri(new Uri(currentUrl), loc);
+                    currentUrl = nextUri.AbsoluteUri;
+                    continue;
+                }
+                return resp;
+            }
+            throw new InvalidOperationException("Слишком много перенаправлений при загрузке обновления.");
         }
 
         public static Version GetCurrentVersion()
         {
             var ver = Assembly.GetExecutingAssembly().GetName().Version;
-            if (ver == null) return new Version(2, 2, 0);
+            if (ver == null) return new Version(2, 4, 0);
             return new Version(ver.Major, ver.Minor, Math.Max(0, ver.Build));
         }
 
@@ -89,13 +125,12 @@ namespace MajorCraftLauncher.Core
         {
             Version current = GetCurrentVersion();
             string manifestUrl = config?.Bootstrap?.ManifestUrl;
-            if (string.IsNullOrWhiteSpace(manifestUrl))
+            if (!LauncherConfig.IsTrustedOriginUrl(manifestUrl, allowGitHub: false))
                 manifestUrl = "https://world404.ru/api/launcher/windows-manifest.json";
 
             try
             {
-                using (var req = new HttpRequestMessage(HttpMethod.Get, manifestUrl))
-                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await SendTrustedGetAsync(manifestUrl, allowGitHub: false, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode)
                     {
@@ -175,12 +210,16 @@ namespace MajorCraftLauncher.Core
 
             try
             {
-                using (var req = new HttpRequestMessage(HttpMethod.Get, update.ResolvedExeUrl))
-                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                string computedSha;
+                using (var resp = await SendTrustedGetAsync(update.ResolvedExeUrl, allowGitHub: true, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
                     resp.EnsureSuccessStatusCode();
                     long total = resp.Content.Headers.ContentLength ?? update.Manifest.ExeSize ?? 0;
+                    if (total > MaxUpdateExeBytes)
+                        throw new InvalidOperationException("Размер файла обновления превышает допустимый лимит безопасности.");
                     var sw = Stopwatch.StartNew();
+                    long lastMs = 0;
+                    using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
                     using (var input = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     using (var output = File.Create(tmpPath))
                     {
@@ -188,13 +227,18 @@ namespace MajorCraftLauncher.Core
                         long received = 0;
                         while (true)
                         {
-                            int n = await input.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false);
+                            int n = await MinecraftInstaller.ReadWithTimeoutAsync(input, buf, 0, buf.Length, TimeSpan.FromSeconds(45), ct).ConfigureAwait(false);
                             if (n == 0) break;
-                            await output.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
                             received += n;
-                            if (total > 0)
+                            if (received > MaxUpdateExeBytes)
+                                throw new InvalidOperationException("Размер файла обновления превышает допустимый лимит безопасности.");
+                            hasher.AppendData(buf, 0, n);
+                            await output.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
+                            long ms = sw.ElapsedMilliseconds;
+                            if (total > 0 && (ms - lastMs >= 120 || received >= total))
                             {
-                                double speed = sw.ElapsedMilliseconds > 100 ? (received * 1000.0 / sw.ElapsedMilliseconds) : 0;
+                                lastMs = ms;
+                                double speed = ms > 100 ? (received * 1000.0 / ms) : 0;
                                 double pct = Math.Min(88.0, 5.0 + (received * 83.0 / total));
                                 progress?.Report(new ProgressUpdate
                                 {
@@ -205,6 +249,7 @@ namespace MajorCraftLauncher.Core
                                 });
                             }
                         }
+                        computedSha = BitConverter.ToString(hasher.GetHashAndReset()).Replace("-", "");
                     }
                 }
 
@@ -226,7 +271,7 @@ namespace MajorCraftLauncher.Core
                         throw new InvalidDataException("Скачанный файл не является исполняемым PE-файлом Windows.");
                 }
 
-                if (!RuntimeManager.MatchesSha256(tmpPath, update.Manifest.ExeSha256))
+                if (!string.Equals(computedSha, update.Manifest.ExeSha256.Trim(), StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Контрольная сумма SHA-256 обновления не совпала! Установка отменена.");
 
                 // Authenticode continuity verification (supports seamless SignPath Foundation certificate renewal)
@@ -267,14 +312,13 @@ namespace MajorCraftLauncher.Core
         public static bool AreSignersCompatible(AuthenticodeInfo currentSig, AuthenticodeInfo newSig)
         {
             if (currentSig == null || newSig == null || !currentSig.IsValid || !newSig.IsValid) return false;
-            if (string.Equals(currentSig.SignerSubject, newSig.SignerSubject, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(currentSig.SignerSubject) &&
+                string.Equals(currentSig.SignerSubject, newSig.SignerSubject, StringComparison.OrdinalIgnoreCase))
                 return true;
             if (!string.IsNullOrWhiteSpace(currentSig.SignerDisplayName) &&
                 string.Equals(currentSig.SignerDisplayName, newSig.SignerDisplayName, StringComparison.OrdinalIgnoreCase))
                 return true;
-            bool bothSignPath = (currentSig.SignerSubject ?? "").IndexOf("SignPath Foundation", StringComparison.OrdinalIgnoreCase) >= 0
-                && (newSig.SignerSubject ?? "").IndexOf("SignPath Foundation", StringComparison.OrdinalIgnoreCase) >= 0;
-            return bothSignPath;
+            return false;
         }
 
         public static void LaunchApplyUpdateHelper(string downloadedExePath, bool noRelaunch = false)
@@ -289,7 +333,7 @@ namespace MajorCraftLauncher.Core
                 UseShellExecute = false,
                 WorkingDirectory = Path.GetDirectoryName(currentExe) ?? Environment.CurrentDirectory
             };
-            Process.Start(psi);
+            using (Process.Start(psi)) { }
         }
 
         public static string ExtractUpdateFailedMessage(string[] args)
@@ -312,7 +356,12 @@ namespace MajorCraftLauncher.Core
                 if (args.Length < 3 || !int.TryParse(args[1], out int oldPid))
                     return true;
 
-                string targetPath = Path.GetFullPath(args[2].Trim('"'));
+                string targetPath;
+                try { targetPath = Path.GetFullPath(args[2].Trim('"')); }
+                catch { return true; }
+                if (!IsSafeApplyTargetPath(targetPath))
+                    return true;
+
                 bool noRelaunch = false;
                 for (int i = 3; i < args.Length; i++)
                 {
@@ -336,7 +385,10 @@ namespace MajorCraftLauncher.Core
                         foreach (string raw in toDelete)
                         {
                             if (string.IsNullOrWhiteSpace(raw)) continue;
-                            string path = raw.Trim('"');
+                            string path;
+                            try { path = Path.GetFullPath(raw.Trim('"')); }
+                            catch { continue; }
+                            if (!IsSafeCleanupPath(path)) continue;
                             if (!File.Exists(path)) continue;
                             try { File.Delete(path); }
                             catch { anyLeft = true; }
@@ -351,9 +403,82 @@ namespace MajorCraftLauncher.Core
             return false;
         }
 
+        internal static bool IsSafeCleanupPath(string fullPath, string customUpdatesDir = null)
+        {
+            if (string.IsNullOrWhiteSpace(fullPath)) return false;
+            try
+            {
+                string canonical = Path.GetFullPath(fullPath);
+                if (canonical.EndsWith(".exe.bak", StringComparison.OrdinalIgnoreCase))
+                {
+                    string fileName = Path.GetFileName(canonical);
+                    if (fileName != null && fileName.IndexOf("MajorCraft", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+                string updatesDir = customUpdatesDir;
+                if (!string.IsNullOrWhiteSpace(updatesDir))
+                {
+                    string customRoot = Path.GetFullPath(updatesDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    return canonical.StartsWith(customRoot, StringComparison.OrdinalIgnoreCase);
+                }
+                string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!string.IsNullOrWhiteSpace(localApp))
+                {
+                    string stdRoot = Path.GetFullPath(Path.Combine(localApp, "MajorCraft", "updates")).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    if (canonical.StartsWith(stdRoot, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                string envDir = Environment.GetEnvironmentVariable("MAJORCRAFT_DATA_DIR")
+                    ?? Environment.GetEnvironmentVariable("VOXELGATE_DATA_DIR");
+                if (!string.IsNullOrWhiteSpace(envDir) && Path.IsPathRooted(envDir))
+                {
+                    string envRoot = Path.GetFullPath(Path.Combine(envDir, "updates")).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    if (canonical.StartsWith(envRoot, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsSafeApplyTargetPath(string fullPath)
+        {
+            if (string.IsNullOrWhiteSpace(fullPath)) return false;
+            try
+            {
+                string canonical = Path.GetFullPath(fullPath);
+                if (!canonical.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+                string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                if (!string.IsNullOrWhiteSpace(winDir))
+                {
+                    string winRoot = Path.GetFullPath(winDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    if (canonical.StartsWith(winRoot, StringComparison.OrdinalIgnoreCase))
+                        return false;
+                }
+                string sysDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
+                if (!string.IsNullOrWhiteSpace(sysDir))
+                {
+                    string sysRoot = Path.GetFullPath(sysDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    if (canonical.StartsWith(sysRoot, StringComparison.OrdinalIgnoreCase))
+                        return false;
+                }
+                string name = Path.GetFileName(canonical);
+                return name != null && name.IndexOf("MajorCraft", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static void ApplyUpdateInPlace(int oldPid, string targetPath, bool noRelaunch)
         {
             string selfPath = GetCurrentExecutablePath();
+            if (string.Equals(selfPath, targetPath, StringComparison.OrdinalIgnoreCase))
+                return;
             string backupPath = targetPath + ".bak";
 
             if (oldPid > 0 && oldPid != Process.GetCurrentProcess().Id)
@@ -418,11 +543,11 @@ namespace MajorCraftLauncher.Core
                     try
                     {
                         string failArgs = "--update-failed " + GameLauncher.QuoteArgument(lastError.Message);
-                        Process.Start(new ProcessStartInfo(targetPath, failArgs)
+                        using (Process.Start(new ProcessStartInfo(targetPath, failArgs)
                         {
                             UseShellExecute = false,
                             WorkingDirectory = targetDir ?? Environment.CurrentDirectory
-                        });
+                        })) { }
                     }
                     catch { }
                 }
@@ -434,11 +559,11 @@ namespace MajorCraftLauncher.Core
                 try
                 {
                     string relaunchArgs = "--cleanup-update " + GameLauncher.QuoteArgument(selfPath) + " " + GameLauncher.QuoteArgument(backupPath);
-                    Process.Start(new ProcessStartInfo(targetPath, relaunchArgs)
+                    using (Process.Start(new ProcessStartInfo(targetPath, relaunchArgs)
                     {
                         UseShellExecute = false,
                         WorkingDirectory = targetDir ?? Environment.CurrentDirectory
-                    });
+                    })) { }
                 }
                 catch { }
             }
@@ -476,7 +601,7 @@ namespace MajorCraftLauncher.Core
                     dwUnionChoice = 1, // WTD_CHOICE_FILE
                     pFile = fileInfoPtr,
                     dwStateAction = 0,
-                    dwProvFlags = 0x00000080 | 0x00001000
+                    dwProvFlags = 0x00000800 | 0x00001000 // WTD_LIFETIME_SIGNING_FLAG | WTD_CACHE_ONLY_URL_RETRIEVAL (offline-safe)
                 };
 
                 Guid action = new Guid("{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}");
@@ -488,7 +613,8 @@ namespace MajorCraftLauncher.Core
                     result.IsValid = true;
                     try
                     {
-                        using (var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(filePath)))
+                        using (var baseCert = X509Certificate.CreateFromSignedFile(filePath))
+                        using (var cert = new X509Certificate2(baseCert))
                         {
                             result.SignerSubject = cert.Subject;
                             result.SignerDisplayName = cert.GetNameInfo(X509NameType.SimpleName, false);
@@ -515,16 +641,25 @@ namespace MajorCraftLauncher.Core
             return result;
         }
 
-        private static string ResolveUrl(string siteOrigin, string rawUrl)
+        internal static string ResolveUrl(string siteOrigin, string rawUrl)
         {
             if (string.IsNullOrWhiteSpace(rawUrl)) return null;
             string trimmed = rawUrl.Trim();
-            if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-                return trimmed;
-            if (trimmed.StartsWith("/"))
-                return (siteOrigin ?? "https://world404.ru").TrimEnd('/') + trimmed;
-            return null;
+            string resolved = null;
+            if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                resolved = trimmed;
+            }
+            else if (trimmed.StartsWith("/") && !trimmed.StartsWith("//") && !trimmed.StartsWith("/\\"))
+            {
+                string origin = (siteOrigin ?? "https://world404.ru").Trim().TrimEnd('/');
+                if (!LauncherConfig.IsTrustedOriginUrl(origin, allowGitHub: false))
+                    return null;
+                resolved = origin + trimmed;
+            }
+            if (string.IsNullOrWhiteSpace(resolved) || !LauncherConfig.IsTrustedOriginUrl(resolved, allowGitHub: true))
+                return null;
+            return resolved;
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

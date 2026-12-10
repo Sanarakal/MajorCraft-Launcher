@@ -38,14 +38,53 @@ namespace MajorCraftLauncher
                 || line.StartsWith("[Protocol]", StringComparison.Ordinal)
                 || line.StartsWith("[Modpack]", StringComparison.Ordinal)
                 || line.StartsWith("[Install]", StringComparison.Ordinal)
+                || line.StartsWith("[Setup]", StringComparison.Ordinal)
                 || line.StartsWith("[Runtime]", StringComparison.Ordinal))
                 return "launcher";
             return "info";
         }
 
+        private bool consoleDirty = true;
+
+        private void DrainPendingLogsToHistory()
+        {
+            bool changed = false;
+            while (pendingLogs.TryDequeue(out var entry))
+            {
+                logHistory.Add(entry);
+                changed = true;
+            }
+            if (logHistory.Count > 1400)
+                logHistory.RemoveRange(0, logHistory.Count - 1100);
+            if (changed)
+                consoleDirty = true;
+        }
+
+        private void EnsureConsoleRendered()
+        {
+            DrainPendingLogsToHistory();
+            if (consoleDirty)
+            {
+                RebuildConsoleDocument();
+                consoleDirty = false;
+            }
+        }
+
         private void FlushPendingLogs()
         {
             if (pendingLogs.IsEmpty) return;
+            bool isConsoleVisible = ViewConsole != null && ViewConsole.Visibility == Visibility.Visible;
+            if (!isConsoleVisible)
+            {
+                DrainPendingLogsToHistory();
+                return;
+            }
+            if (consoleDirty)
+            {
+                EnsureConsoleRendered();
+                return;
+            }
+
             bool appendedVisible = false;
             int batch = 0;
             while (batch < 200 && pendingLogs.TryDequeue(out var entry))
@@ -56,6 +95,7 @@ namespace MajorCraftLauncher
                 {
                     logHistory.RemoveRange(0, 300);
                     RebuildConsoleDocument();
+                    consoleDirty = false;
                     return;
                 }
                 if (MatchesConsoleFilter(entry))
@@ -112,6 +152,7 @@ namespace MajorCraftLauncher
         {
             try
             {
+                DrainPendingLogsToHistory();
                 string all = string.Join(Environment.NewLine, logHistory.Select(x => x.Text));
                 Clipboard.SetText(CrashAnalyzer.SanitizeText(all));
                 ShowToast("Лог скопирован (токены и имя пользователя скрыты)");
@@ -121,13 +162,16 @@ namespace MajorCraftLauncher
 
         private void ClearConsole_Click(object sender, RoutedEventArgs e)
         {
+            while (pendingLogs.TryDequeue(out _)) { }
             logHistory.Clear();
             consoleParagraph.Inlines.Clear();
+            consoleDirty = false;
         }
 
         private string BuildDiagnosticsReport()
         {
-            var sig = UpdaterService.InspectAuthenticode(UpdaterService.GetCurrentExecutablePath());
+            DrainPendingLogsToHistory();
+            var sig = cachedAuthenticodeInfo ?? UpdaterService.InspectAuthenticode(UpdaterService.GetCurrentExecutablePath());
             string tail = string.Join(Environment.NewLine, logHistory.Skip(Math.Max(0, logHistory.Count - 250)).Select(x => x.Text));
             string raw = string.Join(Environment.NewLine, new[]
             {
@@ -169,6 +213,18 @@ namespace MajorCraftLauncher
                 LauncherConfig.GetTotalPhysicalMemoryMb(),
                 diag);
             OpenUrl(url);
+        }
+
+        private void ReportBugOnForum_Click(object sender, RoutedEventArgs e)
+        {
+            string lang = LocalizationService.NormalizeLang(config?.Preferences?.Language);
+            try
+            {
+                Clipboard.SetText(BuildDiagnosticsReport());
+                ShowToast(LocalizationService.T(lang, "ForumDiagCopiedToast"));
+            }
+            catch { }
+            OpenUrl(LauncherConfig.BuildPortalUrl(config?.Bootstrap?.SiteUrl, "/forum/new?cat=ideas"));
         }
     }
 }

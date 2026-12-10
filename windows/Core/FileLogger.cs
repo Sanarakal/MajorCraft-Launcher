@@ -9,11 +9,13 @@ namespace MajorCraftLauncher.Core
     /// Thread-safe rotating file logger storing daily launcher diagnostics in %LOCALAPPDATA%\MajorCraft\logs.
     /// Automatically sanitizes secrets and keeps the most recent 7 log files.
     /// </summary>
-    public sealed class FileLogger
+    public sealed class FileLogger : IDisposable
     {
         private readonly string logsDir;
         private readonly object writeLock = new object();
         private string currentLogPath;
+        private StreamWriter writer;
+        private bool disposed;
 
         public FileLogger(string logsDir)
         {
@@ -31,25 +33,51 @@ namespace MajorCraftLauncher.Core
 
         public void WriteLine(string message)
         {
-            if (string.IsNullOrEmpty(message) || string.IsNullOrEmpty(logsDir)) return;
+            if (string.IsNullOrEmpty(message) || string.IsNullOrEmpty(logsDir) || disposed) return;
             try
             {
                 string todayPath = Path.Combine(logsDir, "launcher-" + DateTime.Now.ToString("yyyy-MM-dd") + ".log");
                 string safe = CrashAnalyzer.SanitizeText(message);
-                string line = "[" + DateTime.Now.ToString("HH:mm:ss.fff") + "] " + safe + Environment.NewLine;
+                string line = "[" + DateTime.Now.ToString("HH:mm:ss.fff") + "] " + safe;
                 lock (writeLock)
                 {
-                    currentLogPath = todayPath;
-                    File.AppendAllText(todayPath, line, LauncherConfig.Utf8NoBom);
+                    if (disposed) return;
+                    if (writer == null || !string.Equals(currentLogPath, todayPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { writer?.Dispose(); } catch { }
+                        writer = null;
+                        currentLogPath = todayPath;
+                        var fs = new FileStream(todayPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                        writer = new StreamWriter(fs, LauncherConfig.Utf8NoBom) { AutoFlush = true };
+                    }
+                    writer.WriteLine(line);
                 }
             }
-            catch { }
+            catch
+            {
+                lock (writeLock)
+                {
+                    try { writer?.Dispose(); } catch { }
+                    writer = null;
+                }
+            }
         }
 
         public void WriteException(string context, Exception ex)
         {
             if (ex == null) return;
             WriteLine("[FATAL] " + context + ": " + ex);
+        }
+
+        public void Dispose()
+        {
+            lock (writeLock)
+            {
+                if (disposed) return;
+                disposed = true;
+                try { writer?.Dispose(); } catch { }
+                writer = null;
+            }
         }
 
         private void PruneOldLogs()

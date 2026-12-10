@@ -5,6 +5,66 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [2.5.3] - 2026-12-10
+
+### Security, Supply Chain & Fixed (EN / RU)
+- **Memory & Zip-Bomb Hardening:** Added `MinecraftInstaller.ReadStreamWithCap` and bounded `HttpCompletionOption.ResponseHeadersRead` stream readers across `.mrpack` manifest/override extraction (64 MB per file / 256 MB total), metadata fetches (16–32 MB), Auth API responses (1 MB), and skin/cape PNG downloads (4 MB).
+- **IPC Robustness:** Added a bounded 2-second read timeout (`SystemIntegrationService.IpcReadTimeoutMs`) on the user-scoped Named Pipe server so a stalled client cannot block `majorcraft://` deep-links.
+- **Supply Chain & Self-Tests (`63/63`):** Added CycloneDX 1.5 SBOM generation (`MajorCraft-<ver>.cdx.json`) to release packaging and expanded headless `--self-test` (`#62`–`#63`) covering zip-bomb/stream limits and IPC timeout bounds.
+
+---
+
+## [2.5.2] - 2026-12-10
+
+### Security, Performance & Fixed (EN / RU)
+- **Strict Path & Launch Hardening:** Routed all version, asset, modpack, cached texture, and legacy mod cleanup paths through `LauncherConfig.SafeCombineUnderRoot` with strict regex validation (`IsSafeVersionToken`, `IsSafeHexHash`, `IsSafeMainClass`), allowlisted Fabric `ExtraJvmArgs`, validated Mojang/Asset download URLs with `IsAllowedDownloadUrl`, and stripped control characters (`\0`/`\r`/`\n`/`\v`) + null-guarded UUIDs in `GameLauncher`.
+- **GPU Snow & Thread-Safe Discord RPC:** Switched `TickWinterSnow` from per-frame `Canvas.SetLeft/Top` layout invalidation to hardware-accelerated `TranslateTransform` + `Stopwatch` (fixing startup visibility and `Environment.TickCount` wrap-around) and freed snow particles when winter theme is disabled; made `DiscordRpcClient` state fields `volatile` with lock-safe shutdown without racing `ClearPresenceAsync()`.
+- **Expanded Self-Tests (`61/61`):** Added `#59`–`#61` verifying path traversal protection, `ExtraJvmArgs`/`MainClass` allowlists, and `GameLauncher` control-char sanitization.
+
+---
+
+## [2.5.1] - 2026-12-10
+
+### Security & Fixed (EN / RU)
+- **Side-Loading & Trusted Origin Hardening:** Blocked side-loading `launcher.json` / `catalog.json` from untrusted launch directories (`Downloads`, `Desktop`, `Temp`) and stopped copying sidecar JSON during profile installation; enforced strict HTTPS trusted-origin allowlist (`world404.ru`, GitHub Releases for updates) with manual redirect validation (`AllowAutoRedirect = false`) in `AuthService` and `UpdaterService`.
+- **SignPath / WinVerifyTrust Precision:** Tightened `UpdaterService.AreSignersCompatible` so unrelated SignPath Foundation projects cannot pass as compatible signers, and fixed offline `WinVerifyTrust` provider flags (`WTD_LIFETIME_SIGNING_FLAG | WTD_CACHE_ONLY_URL_RETRIEVAL`).
+- **Build & Self-Tests (`58/58`):** Fixed `app.manifest` version sync in `Build-WindowsLauncher.ps1`, added 3 new security self-tests (`#56`–`#58`), and pinned all GitHub Actions workflows by full commit SHA without script expression injection.
+
+---
+
+## [2.5.0] - 2026-12-09
+
+### Added (EN / RU)
+- **Operation "Frost-404" (New Year 2027):** Dark Frost Fluent 2.0 seasonal UI synced with `/api/season`, hardware-friendly `SnowCanvas` (0% CPU while playing), New Year 2027 Moscow countdown, RU/EN winter theme toggle, festive Discord Rich Presence, and `55/55` headless `--self-test`.
+
+---
+
+## [2.4.0] - 2026-12-08
+
+### Added (EN)
+- **100% RU / EN Bilingual UI & Installer:** Completed full English and Russian translations across every checkbox, GPU/RAM indicator, mod filter & category pill, Media tab, Crash Banner, system tray menu, and Inno Setup installer (`[CustomMessages]`), backed by automated parity validation (`LocalizationService.ValidateCompleteness`).
+- **Portal Ecosystem Integration:** Added quick links to the Community Forum (`/forum`), 3D World Map (`/map/`), and Wiki (`/wiki`) in both the navigation rail and Monitor card; made online player chips and player avatar clickable to open 3D Passports (`/player/<nick>`); added 1-click Forum bug reporting (copies sanitized diagnostics + opens `/forum/new?cat=ideas`) and screenshot sharing from Media.
+- **Modpack Update Status & Ergonomics:** Detects local `.pack-state.json` vs `catalog.json` to display `INSTALL & PLAY` / `UPDATE & PLAY` and an update badge; added keyboard shortcuts (`Ctrl+1..5`, `Ctrl+F`, `F5`, `Ctrl+Enter`, `Esc`), filtered mod counter & empty-state filter reset, screenshot deletion with confirmation, and explicit window-size validation (`854×480`–`7680×4320`).
+- **Leaner Single-File Binary (`-28%`):** Removed ~314 KB of unused legacy image resources from `MajorCraft.g.resources` (`771 KB` standalone EXE, `0` external DLLs) and expanded headless `--self-test` to `52` automated checks.
+
+### Fixed (EN)
+- Fixed progress and monitor fill bars not rescaling on window resize/maximize, initial Mod card width before resize, ZGC CPU-core badge threshold parity (`> 4` cores), and preserved chosen language on Settings reset.
+
+### Изменения (RU)
+- **100% локализация RU / EN (интерфейс + установщик Inno Setup):** полностью переведены все чекбоксы, индикаторы GPU/RAM, фильтры и категории модов, вкладка «Медиа», краш-баннер, меню трея и диалоги установщика; паритет словарей проверяется автотестом.
+- **Глубокая связка с порталом `world404.ru`:** добавлены быстрые кнопки **Форум**, **3D-Карта** и **Вики** в левой рейке и карточке мониторинга, кликабельные чипы онлайн-игроков и аватар для перехода в 3D-паспорт `/player/<ник>`, кнопка отправки баг-репорта на форум из `CrashBanner` и Настроек с автокопированием санитизированной диагностики, а также кнопка «На форум» и удаление скриншотов в «Медиа».
+- **Умный статус сборки, хоткеи и полировка UX:** на кнопке запуска отображаются `УСТАНОВИТЬ И ИГРАТЬ` / `ОБНОВИТЬ И ИГРАТЬ` + бейдж обновления `.pack-state.json`; добавлены горячие клавиши (`Ctrl+1..5`, `Ctrl+F`, `F5`, `Ctrl+Enter`, `Esc`), счётчик и сброс фильтров в «Модах», валидация размеров окна, адаптивный ресайз полосок прогресса и единый порог ZGC (`> 4` ядер).
+- **Оптимизация веса EXE (`-28%`, `771 КБ`):** удалены неиспользуемые legacy-ресурсы из `.g.resources`, обновлены витринные скриншоты, а `--self-test` расширен до **`52/52`** проверок.
+
+---
+
+## [2.3.6] - 2026-12-08
+
+### Changed & Fixed (EN / RU)
+- Streaming `SHA-256`/`SHA-512` downloads, 24 parallel connections, GZip, parallel mod verification, 0 ms startup without Discord, broken `.part` recovery, 3D skin disk cache, lazy Console rendering, DPI/Win10 button fixes, IPv6 host:port parsing, username-safe `IsWindowsX64NativeJar`, strict Authenticode check, `[OnDeserializing]` in `UserPreferences`, and `46/46` `--self-test`.
+
+---
+
 ## [2.3.0] - 2026-12-05
 
 ### Added (EN)

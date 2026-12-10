@@ -22,6 +22,7 @@ namespace MajorCraftLauncher.Core
     public static class SystemIntegrationService
     {
         public const string ProtocolScheme = "majorcraft";
+        public const int IpcReadTimeoutMs = 2000;
 
         private static readonly Regex ProfileIdRegex = new Regex("^[a-zA-Z0-9_-]{1,32}$", RegexOptions.Compiled);
         private static readonly string[] AllowedActions = new[] { "play", "open", "mods", "settings" };
@@ -29,7 +30,12 @@ namespace MajorCraftLauncher.Core
         private static string GetUserScopedPipeName()
         {
             string sid = "local";
-            try { sid = WindowsIdentity.GetCurrent()?.User?.Value ?? "local"; } catch { }
+            try
+            {
+                using (var identity = WindowsIdentity.GetCurrent())
+                    sid = identity?.User?.Value ?? "local";
+            }
+            catch { }
             return "MajorCraftLauncher_IPC_v2_" + sid;
         }
 
@@ -117,7 +123,7 @@ namespace MajorCraftLauncher.Core
                         int eq = pair.IndexOf('=');
                         if (eq <= 0) continue;
                         string k = Uri.UnescapeDataString(pair.Substring(0, eq)).Trim();
-                        string v = Uri.UnescapeDataString(pair.Substring(eq + 1)).Trim();
+                        string v = Uri.UnescapeDataString(pair.Substring(eq + 1)).Trim().TrimEnd('/');
                         if (string.Equals(k, "profile", StringComparison.OrdinalIgnoreCase) && ProfileIdRegex.IsMatch(v))
                             profileId = v;
                     }
@@ -177,7 +183,9 @@ namespace MajorCraftLauncher.Core
                     try
                     {
                         var security = new PipeSecurity();
-                        var currentUser = WindowsIdentity.GetCurrent()?.User;
+                        SecurityIdentifier currentUser = null;
+                        using (var identity = WindowsIdentity.GetCurrent())
+                            currentUser = identity?.User;
                         if (currentUser != null)
                         {
                             security.AddAccessRule(new PipeAccessRule(
@@ -202,12 +210,30 @@ namespace MajorCraftLauncher.Core
                         {
                             var completed = await Task.WhenAny(waitTask, cancelTcs.Task).ConfigureAwait(false);
                             if (completed == cancelTcs.Task || cts.IsCancellationRequested)
+                            {
+                                _ = waitTask.ContinueWith(t => { var _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
                                 break;
+                            }
                             await waitTask.ConfigureAwait(false);
                         }
 
                         byte[] buf = new byte[512];
-                        int read = await server.ReadAsync(buf, 0, buf.Length, cts.Token).ConfigureAwait(false);
+                        int read = 0;
+                        using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
+                        {
+                            readCts.CancelAfter(IpcReadTimeoutMs);
+                            var readTask = server.ReadAsync(buf, 0, buf.Length, readCts.Token);
+                            var timeoutTask = Task.Delay(IpcReadTimeoutMs, cts.Token);
+                            var done = await Task.WhenAny(readTask, timeoutTask).ConfigureAwait(false);
+                            if (done == readTask)
+                            {
+                                read = await readTask.ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                _ = readTask.ContinueWith(t => { var _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                            }
+                        }
                         if (read > 0)
                         {
                             string raw = Encoding.UTF8.GetString(buf, 0, read);
@@ -287,17 +313,7 @@ namespace MajorCraftLauncher.Core
                 string tmpCopy = targetExe + ".inst.tmp";
                 File.Copy(currentExe, tmpCopy, true);
                 LauncherConfig.AtomicMoveFile(tmpCopy, targetExe);
-
-                string srcDir = Path.GetDirectoryName(currentExe) ?? "";
-                foreach (string extra in new[] { "launcher.json", "catalog.json" })
-                {
-                    string srcFile = Path.Combine(srcDir, extra);
-                    string dstFile = Path.Combine(config.DataDir, extra);
-                    if (File.Exists(srcFile) && !File.Exists(dstFile))
-                    {
-                        try { File.Copy(srcFile, dstFile, false); } catch { }
-                    }
-                }
+                // Security: never side-load/copy launcher.json or catalog.json from arbitrary launch dirs (e.g. Downloads).
             }
 
             RegisterProtocolHandler(config, targetExe, forceOverwrite: true);

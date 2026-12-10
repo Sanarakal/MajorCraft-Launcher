@@ -57,11 +57,13 @@ $updatedAssembly = [regex]::Replace($updatedAssembly, 'AssemblyFileVersion\("[^"
 if ($updatedAssembly -match 'AssemblyInformationalVersion\("[^"]+"\)') {
     $updatedAssembly = [regex]::Replace($updatedAssembly, 'AssemblyInformationalVersion\("[^"]+"\)', "AssemblyInformationalVersion(`"$Version`")")
 }
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 if ($updatedAssembly -ne $assemblyText) {
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [IO.File]::WriteAllText($assemblyInfoPath, $updatedAssembly, $utf8NoBom)
-    $manifestText = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8
-    $updatedManifest = [regex]::Replace($manifestText, 'assemblyIdentity version="[^"]+"', "assemblyIdentity version=`"$fourPartVersion`"")
+}
+$manifestText = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8
+$updatedManifest = [regex]::Replace($manifestText, 'assemblyIdentity version="[^"]+"', "assemblyIdentity version=`"$fourPartVersion`"")
+if ($updatedManifest -ne $manifestText) {
     [IO.File]::WriteAllText($manifestPath, $updatedManifest, $utf8NoBom)
 }
 

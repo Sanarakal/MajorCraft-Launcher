@@ -10,6 +10,20 @@ using System.Threading;
 
 namespace MajorCraftLauncher.Core
 {
+    public enum PackInstallState
+    {
+        NotInstalled = 0,
+        UpdateAvailable = 1,
+        UpToDate = 2
+    }
+
+    public sealed class PackStatusInfo
+    {
+        public PackInstallState State { get; set; }
+        public string InstalledVersion { get; set; }
+        public string LatestVersion { get; set; }
+    }
+
     public sealed class LauncherConfig
     {
         public static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
@@ -32,6 +46,7 @@ namespace MajorCraftLauncher.Core
         private string LegacySessionPath => Path.Combine(DataDir, "session.json");
         private string AccountsPath => Path.Combine(DataDir, "accounts.json");
         private string CachedCatalogPath => Path.Combine(DataDir, "catalog-cache.json");
+        private readonly object accountsLock = new object();
 
         public LauncherConfig(string customDataDir = null)
         {
@@ -86,6 +101,76 @@ namespace MajorCraftLauncher.Core
             string dir = SafeCombineUnderRoot(InstancesDir, id);
             Directory.CreateDirectory(dir);
             return dir;
+        }
+
+        public PackStatusInfo GetPackInstallStatus(ServerProfile profile)
+        {
+            string latestVer = profile?.PackVersion ?? "";
+            string expectedSha = (profile?.PackSha256 ?? "").Trim();
+            if (profile == null)
+            {
+                return new PackStatusInfo { State = PackInstallState.NotInstalled, LatestVersion = latestVer };
+            }
+            try
+            {
+                string id = string.IsNullOrWhiteSpace(profile.Id) ? "hitech" : profile.Id.Trim();
+                string instanceDir = SafeCombineUnderRoot(InstancesDir, id);
+                string statePath = Path.Combine(instanceDir, ".pack-state.json");
+                if (!File.Exists(statePath))
+                {
+                    return new PackStatusInfo { State = PackInstallState.NotInstalled, LatestVersion = latestVer };
+                }
+                var state = ReadJson<PackInstanceState>(statePath);
+                if (state == null || string.IsNullOrWhiteSpace(state.PackSha256))
+                {
+                    return new PackStatusInfo { State = PackInstallState.NotInstalled, LatestVersion = latestVer };
+                }
+                bool matches = !string.IsNullOrWhiteSpace(expectedSha)
+                    && string.Equals(state.PackSha256.Trim(), expectedSha, StringComparison.OrdinalIgnoreCase);
+                return new PackStatusInfo
+                {
+                    State = matches ? PackInstallState.UpToDate : PackInstallState.UpdateAvailable,
+                    InstalledVersion = state.PackVersion ?? "",
+                    LatestVersion = latestVer
+                };
+            }
+            catch
+            {
+                return new PackStatusInfo { State = PackInstallState.NotInstalled, LatestVersion = latestVer };
+            }
+        }
+
+        public static string BuildPortalUrl(string siteUrl, string relativePath)
+        {
+            string origin = string.IsNullOrWhiteSpace(siteUrl) ? "https://world404.ru" : siteUrl.Trim().TrimEnd('/');
+            if (!origin.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                && !origin.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                origin = "https://world404.ru";
+            }
+            string rel = (relativePath ?? "").Trim();
+            if (string.IsNullOrEmpty(rel)) return origin;
+            if (!rel.StartsWith("/")) rel = "/" + rel;
+            return origin + rel;
+        }
+
+        public static string BuildPlayerPassportUrl(string siteUrl, string username)
+        {
+            string nick = (username ?? "").Trim();
+            if (string.IsNullOrEmpty(nick)) return BuildPortalUrl(siteUrl, "/cabinet");
+            return BuildPortalUrl(siteUrl, "/player/" + Uri.EscapeDataString(nick));
+        }
+
+        public static bool TryValidateWindowSize(string widthText, string heightText, out int width, out int height)
+        {
+            width = 1280;
+            height = 720;
+            if (!int.TryParse((widthText ?? "").Trim(), out int w)) return false;
+            if (!int.TryParse((heightText ?? "").Trim(), out int h)) return false;
+            if (w < 854 || w > 7680 || h < 480 || h > 4320) return false;
+            width = w;
+            height = h;
+            return true;
         }
 
         public string GetEffectiveServerAddress(ServerProfile profile)
@@ -221,24 +306,89 @@ namespace MajorCraftLauncher.Core
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 
+        public static bool IsTrustedOriginUrl(string url, bool allowGitHub = false)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return false;
+            if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri uri)) return false;
+            if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
+            string host = (uri.Host ?? "").ToLowerInvariant();
+            if (host == "world404.ru" || host.EndsWith(".world404.ru", StringComparison.Ordinal))
+                return true;
+            if (allowGitHub && (host == "github.com"
+                || host == "objects.githubusercontent.com"
+                || host == "release-assets.githubusercontent.com"
+                || host == "github-releases.githubusercontent.com"))
+                return true;
+            return false;
+        }
+
+        internal static bool IsTrustedBootstrapDir(string dir, string dataDir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return false;
+            try
+            {
+                string fullDir = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!string.IsNullOrWhiteSpace(dataDir))
+                {
+                    string fullData = Path.GetFullPath(dataDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (string.Equals(fullDir, fullData, StringComparison.OrdinalIgnoreCase)
+                        || fullDir.StartsWith(fullData + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) ?? "";
+                string[] untrusted = new[]
+                {
+                    Path.Combine(userProfile, "Downloads"),
+                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+                    Path.GetTempPath()
+                };
+                foreach (string bad in untrusted)
+                {
+                    if (string.IsNullOrWhiteSpace(bad)) continue;
+                    string fullBad = Path.GetFullPath(bad).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (string.Equals(fullDir, fullBad, StringComparison.OrdinalIgnoreCase)
+                        || fullDir.StartsWith(fullBad + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        return false;
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string SanitizeTrustedUrl(string candidate, string fallback, bool allowGitHub = false)
+        {
+            if (IsTrustedOriginUrl(candidate, allowGitHub))
+                return candidate.Trim();
+            return fallback;
+        }
+
         private LauncherBootstrapConfig LoadBootstrap()
         {
-            string local = Path.Combine(AppBaseDir, "launcher.json");
-            if (File.Exists(local))
+            var candidates = new List<string> { Path.Combine(DataDir, "launcher.json") };
+            if (IsTrustedBootstrapDir(AppBaseDir, DataDir))
+                candidates.Add(Path.Combine(AppBaseDir, "launcher.json"));
+
+            foreach (string local in candidates)
             {
+                if (!File.Exists(local)) continue;
                 try
                 {
                     var cfg = ReadJson<LauncherBootstrapConfig>(local);
                     if (cfg != null)
                     {
                         if (string.IsNullOrWhiteSpace(cfg.Name)) cfg.Name = "МайорКрафт";
-                        if (string.IsNullOrWhiteSpace(cfg.CatalogUrl)) cfg.CatalogUrl = "https://world404.ru/catalog.json";
-                        if (string.IsNullOrWhiteSpace(cfg.ManifestUrl)) cfg.ManifestUrl = "https://world404.ru/api/launcher/windows-manifest.json";
-                        if (string.IsNullOrWhiteSpace(cfg.AuthlibInjectorUrl)) cfg.AuthlibInjectorUrl = "https://world404.ru/api/authlib-injector";
-                        if (string.IsNullOrWhiteSpace(cfg.AccountUrl)) cfg.AccountUrl = "https://world404.ru/cabinet";
-                        if (string.IsNullOrWhiteSpace(cfg.RegisterUrl)) cfg.RegisterUrl = "https://world404.ru/register";
-                        if (string.IsNullOrWhiteSpace(cfg.SiteUrl)) cfg.SiteUrl = "https://world404.ru";
-                        if (string.IsNullOrWhiteSpace(cfg.NewsUrl)) cfg.NewsUrl = cfg.SiteUrl.TrimEnd('/') + "/api/news";
+                        cfg.SiteUrl = SanitizeTrustedUrl(cfg.SiteUrl, "https://world404.ru");
+                        cfg.CatalogUrl = SanitizeTrustedUrl(cfg.CatalogUrl, "https://world404.ru/catalog.json");
+                        cfg.ManifestUrl = SanitizeTrustedUrl(cfg.ManifestUrl, "https://world404.ru/api/launcher/windows-manifest.json");
+                        cfg.AuthlibInjectorUrl = SanitizeTrustedUrl(cfg.AuthlibInjectorUrl, "https://world404.ru/api/authlib-injector");
+                        cfg.AccountUrl = SanitizeTrustedUrl(cfg.AccountUrl, "https://world404.ru/cabinet");
+                        cfg.RegisterUrl = SanitizeTrustedUrl(cfg.RegisterUrl, "https://world404.ru/register");
+                        cfg.NewsUrl = SanitizeTrustedUrl(cfg.NewsUrl, cfg.SiteUrl.TrimEnd('/') + "/api/news");
                         return cfg;
                     }
                 }
@@ -249,7 +399,11 @@ namespace MajorCraftLauncher.Core
 
         private ServerCatalog LoadInitialCatalog()
         {
-            foreach (string path in new[] { CachedCatalogPath, Path.Combine(AppBaseDir, "catalog.json") })
+            var paths = new List<string> { CachedCatalogPath };
+            if (IsTrustedBootstrapDir(AppBaseDir, DataDir))
+                paths.Add(Path.Combine(AppBaseDir, "catalog.json"));
+
+            foreach (string path in paths)
             {
                 if (!File.Exists(path)) continue;
                 try
@@ -292,11 +446,11 @@ namespace MajorCraftLauncher.Core
                         AuthlibInjectorUrl = "https://world404.ru/api/authlib-injector",
                         AccountUrl = "https://world404.ru/cabinet",
                         GuestAccess = false,
-                        PackVersion = "0.3.2",
-                        PackUrl = "/downloads/Hitech-0.3.2.mrpack",
-                        PackSha256 = "f452da0bdadb7e2de224cadb33c6a50956dd313cd4fc3fb67f2cb5ae7c1527ed",
+                        PackVersion = "0.5.20",
+                        PackUrl = "/downloads/Hitech-0.5.20.mrpack",
+                        PackSha256 = "1cce4adfc54661198eedd4395549f06c6c33e581e41f135f223949eea4975b1f",
                         InstanceId = "VoxelGate · Лёгкий HiTech",
-                        Description = "HiTech 0.3.2 на Fabric 1.21.1: Штаб Отряда на клавишу J, 100% Dark Glass 3.0 UI, Tech Reborn, Refined Storage 2, ящики, рюкзаки, Waystones, BadOptimizations, MoreCulling и шейдеры Iris.",
+                        Description = "TechnoMagic + Космос, Данжи & RPG (0.5.20 на Fabric 1.21.1): Tech Reborn, RS2, Ad Astra, Immersive Aircraft, полный RPG Series, Академия Штаба (J), 100% Dark Glass 3.0 UI и шейдеры Iris.",
                         Mods = new[]
                         {
                             new ModInfo { Name = "Tech Reborn", Version = "5.11.19", Category = "Контент", Summary = "Индустриальные механизмы, энергия и реакторы", Url = "https://modrinth.com/mod/techreborn/version/CNwZZ4FD" },
@@ -334,111 +488,129 @@ namespace MajorCraftLauncher.Core
 
         public List<ActiveAccount> LoadAllAccounts(out string activeUuid)
         {
-            activeUuid = null;
-            var result = new List<ActiveAccount>();
-
-            if (File.Exists(AccountsPath))
+            lock (accountsLock)
             {
-                try
+                activeUuid = null;
+                var result = new List<ActiveAccount>();
+
+                if (File.Exists(AccountsPath))
                 {
-                    var book = ReadJson<StoredAccountsBook>(AccountsPath);
-                    if (book != null)
+                    try
                     {
-                        activeUuid = book.ActiveUuid;
-                        if (book.Accounts != null)
+                        var book = ReadJson<StoredAccountsBook>(AccountsPath);
+                        if (book != null)
                         {
-                            foreach (var s in book.Accounts)
+                            activeUuid = book.ActiveUuid;
+                            if (book.Accounts != null)
                             {
-                                var acc = UnprotectStored(s);
-                                if (acc != null) result.Add(acc);
+                                foreach (var s in book.Accounts)
+                                {
+                                    var acc = UnprotectStored(s);
+                                    if (acc != null) result.Add(acc);
+                                }
                             }
+                            return result;
                         }
-                        return result;
                     }
+                    catch { }
                 }
-                catch { }
-            }
 
-            // Seamless migration from legacy v2.1.0 single session.json
-            if (File.Exists(LegacySessionPath))
-            {
-                try
+                // Seamless migration from legacy v2.1.0 single session.json
+                if (File.Exists(LegacySessionPath))
                 {
-                    var stored = ReadJson<StoredSession>(LegacySessionPath);
-                    var acc = UnprotectStored(stored);
-                    if (acc != null)
+                    try
                     {
-                        result.Add(acc);
-                        activeUuid = acc.Uuid;
-                        SaveAllAccounts(result, activeUuid);
+                        var stored = ReadJson<StoredSession>(LegacySessionPath);
+                        var acc = UnprotectStored(stored);
+                        if (acc != null)
+                        {
+                            result.Add(acc);
+                            activeUuid = acc.Uuid;
+                            SaveAllAccounts(result, activeUuid);
+                        }
                     }
+                    catch { }
                 }
-                catch { }
+                return result;
             }
-            return result;
         }
 
         public void SaveAllAccounts(List<ActiveAccount> accounts, string activeUuid)
         {
-            var list = (accounts ?? new List<ActiveAccount>())
-                .Where(a => a != null && !string.IsNullOrWhiteSpace(a.Username) && !string.IsNullOrWhiteSpace(a.AccessToken))
-                .Select(ProtectAccount)
-                .ToArray();
-
-            var book = new StoredAccountsBook
+            lock (accountsLock)
             {
-                SchemaVersion = 1,
-                ActiveUuid = activeUuid,
-                Accounts = list
-            };
-            WriteJson(AccountsPath, book);
+                var list = (accounts ?? new List<ActiveAccount>())
+                    .Where(a => a != null && !string.IsNullOrWhiteSpace(a.Username) && !string.IsNullOrWhiteSpace(a.AccessToken))
+                    .Select(ProtectAccount)
+                    .ToArray();
 
-            // Also keep legacy session.json cleaned up when empty
-            if (list.Length == 0)
-            {
-                try { if (File.Exists(LegacySessionPath)) File.Delete(LegacySessionPath); } catch { }
+                var book = new StoredAccountsBook
+                {
+                    SchemaVersion = 1,
+                    ActiveUuid = activeUuid,
+                    Accounts = list
+                };
+                WriteJson(AccountsPath, book);
+
+                // Also keep legacy session.json cleaned up when empty
+                if (list.Length == 0)
+                {
+                    try { if (File.Exists(LegacySessionPath)) File.Delete(LegacySessionPath); } catch { }
+                }
             }
         }
 
         public ActiveAccount LoadSession()
         {
-            var all = LoadAllAccounts(out string activeUuid);
-            if (all.Count == 0) return null;
-            if (!string.IsNullOrWhiteSpace(activeUuid))
+            lock (accountsLock)
             {
-                var found = all.FirstOrDefault(a => string.Equals(a.Uuid, activeUuid, StringComparison.OrdinalIgnoreCase));
-                if (found != null) return found;
+                var all = LoadAllAccounts(out string activeUuid);
+                if (all.Count == 0) return null;
+                if (!string.IsNullOrWhiteSpace(activeUuid))
+                {
+                    var found = all.FirstOrDefault(a => string.Equals(a.Uuid, activeUuid, StringComparison.OrdinalIgnoreCase));
+                    if (found != null) return found;
+                }
+                return all[0];
             }
-            return all[0];
         }
 
         public void SaveSession(ActiveAccount account)
         {
-            var all = LoadAllAccounts(out _);
-            if (account == null)
+            lock (accountsLock)
             {
-                SaveAllAccounts(all, null);
-                return;
+                var all = LoadAllAccounts(out _);
+                if (account == null)
+                {
+                    SaveAllAccounts(all, null);
+                    return;
+                }
+                all.RemoveAll(a => string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(a.Username, account.Username, StringComparison.OrdinalIgnoreCase));
+                all.Insert(0, account);
+                SaveAllAccounts(all, account.Uuid);
             }
-            all.RemoveAll(a => string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(a.Username, account.Username, StringComparison.OrdinalIgnoreCase));
-            all.Insert(0, account);
-            SaveAllAccounts(all, account.Uuid);
         }
 
         public void RemoveAccount(string uuid)
         {
-            var all = LoadAllAccounts(out string activeUuid);
-            all.RemoveAll(a => string.Equals(a.Uuid, uuid, StringComparison.OrdinalIgnoreCase));
-            string nextActive = string.Equals(activeUuid, uuid, StringComparison.OrdinalIgnoreCase)
-                ? all.FirstOrDefault()?.Uuid
-                : activeUuid;
-            SaveAllAccounts(all, nextActive);
+            lock (accountsLock)
+            {
+                var all = LoadAllAccounts(out string activeUuid);
+                all.RemoveAll(a => string.Equals(a.Uuid, uuid, StringComparison.OrdinalIgnoreCase));
+                string nextActive = string.Equals(activeUuid, uuid, StringComparison.OrdinalIgnoreCase)
+                    ? all.FirstOrDefault()?.Uuid
+                    : activeUuid;
+                SaveAllAccounts(all, nextActive);
+            }
         }
 
         public void ClearSession()
         {
-            SaveAllAccounts(new List<ActiveAccount>(), null);
+            lock (accountsLock)
+            {
+                SaveAllAccounts(new List<ActiveAccount>(), null);
+            }
         }
 
         private static ActiveAccount UnprotectStored(StoredSession stored)

@@ -4,7 +4,7 @@
 ;   iscc /DAppVersion=2.2.0 /DSignedExe="path\to\MajorCraft.exe" /DConfigDir="path\to\config" /DOutputDir="path\to\out" MajorCraft.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.2.0"
+  #define AppVersion "2.5.3"
 #endif
 #ifndef SignedExe
   #define SignedExe "..\bin\Release\MajorCraft.exe"
@@ -30,7 +30,6 @@ DisableDirPage=no
 DefaultGroupName=МайорКрафт
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
@@ -52,9 +51,23 @@ VersionInfoProductName=МайорКрафт
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+russian.TaskDesktopIcon=Создать ярлык на рабочем столе
+russian.GroupShortcuts=Ярлыки:
+russian.TaskProtocol=Включить запуск в 1 клик с сайта world404.ru (majorcraft://)
+russian.GroupIntegration=Интеграция:
+russian.RunLauncher=Запустить лаунчер МайорКрафт
+russian.UninstallDataPrompt=Удалить также загруженные файлы игры, кэш, скриншоты и настройки из %LOCALAPPDATA%\MajorCraft?%nНажми «Нет», чтобы сохранить миры, скриншоты и настройки.
+english.TaskDesktopIcon=Create a desktop shortcut
+english.GroupShortcuts=Shortcuts:
+english.TaskProtocol=Enable 1-click launch from world404.ru (majorcraft://)
+english.GroupIntegration=Integration:
+english.RunLauncher=Launch MajorCraft Launcher
+english.UninstallDataPrompt=Also remove downloaded game files, cache, screenshots, and settings from %LOCALAPPDATA%\MajorCraft?%nClick "No" to keep your worlds, screenshots, and preferences.
+
 [Tasks]
-Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Ярлыки:"
-Name: "protocol"; Description: "Включить запуск в 1 клик с сайта world404.ru (majorcraft://)"; GroupDescription: "Интеграция:"
+Name: "desktopicon"; Description: "{cm:TaskDesktopIcon}"; GroupDescription: "{cm:GroupShortcuts}"
+Name: "protocol"; Description: "{cm:TaskProtocol}"; GroupDescription: "{cm:GroupIntegration}"
 
 [Files]
 Source: "{#SignedExe}"; DestDir: "{app}"; DestName: "MajorCraft.exe"; Flags: ignoreversion
@@ -72,7 +85,7 @@ Root: HKCU; Subkey: "Software\Classes\majorcraft\DefaultIcon"; ValueType: string
 Root: HKCU; Subkey: "Software\Classes\majorcraft\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MajorCraft.exe"" ""%1"""; Tasks: protocol
 
 [Run]
-Filename: "{app}\MajorCraft.exe"; Description: "Запустить лаунчер МайорКрафт"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MajorCraft.exe"; Description: "{cm:RunLauncher}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -83,8 +96,7 @@ begin
   begin
     if not UninstallSilent then
     begin
-      if MsgBox('Удалить также загруженные файлы игры, кэш, скриншоты и настройки из %LOCALAPPDATA%\MajorCraft?' + #13#10 +
-                'Нажми «Нет», чтобы сохранить миры, скриншоты и настройки.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      if MsgBox(ExpandConstant('{cm:UninstallDataPrompt}'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
         DataDir := ExpandConstant('{app}');
         DelTree(DataDir + '\instances', True, True, True);
@@ -95,10 +107,12 @@ begin
         DelTree(DataDir + '\packs', True, True, True);
         DelTree(DataDir + '\logs', True, True, True);
         DelTree(DataDir + '\updates', True, True, True);
+        DelTree(DataDir + '\cache', True, True, True);
         DeleteFile(DataDir + '\accounts.json');
         DeleteFile(DataDir + '\session.json');
         DeleteFile(DataDir + '\preferences.json');
         DeleteFile(DataDir + '\catalog-cache.json');
+        DeleteFile(DataDir + '\.runtime-verify-cache.json');
       end;
     end;
   end;

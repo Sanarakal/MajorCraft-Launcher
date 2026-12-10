@@ -13,11 +13,11 @@
                          "authlibInjectorUrl":  "https://world404.ru/api/authlib-injector",
                          "accountUrl":  "https://world404.ru/cabinet",
                          "loader":  "Fabric 0.20.1",
-                         "packVersion":  "0.3.2",
-                         "packUrl":  "/downloads/Hitech-0.3.2.mrpack",
-                         "packSha256":  "f452da0bdadb7e2de224cadb33c6a50956dd313cd4fc3fb67f2cb5ae7c1527ed",
+                         "packVersion":  "0.5.25",
+                         "packUrl":  "/downloads/Hitech-0.5.25.mrpack",
+                         "packSha256":  "75c8ea1650884cf66a41e7725d029324574d1c6a9df6e8f00c5c082db494d658",
                          "instanceId":  "VoxelGate · Лёгкий HiTech",
-                         "description":  "Обновление HiTech 0.3.2 на Fabric 1.21.1: Штаб Отряда на клавишу J, Tech Reborn, цифровая сеть Refined Storage 2, ящики Extended Drawers, Lootr, Artifacts, рюкзаки, Waystones, кулинария Farmer\u0027s Delight, Доска контрактов, Полевая книга Patchouli, Emotecraft, Dark Glass 2.0 UI, HD-шрифт Inter SemiBold, оптимизация FPS и шейдеры Iris.",
+                         "description":  "TechnoMagic + Космос, Данжи \u0026 RPG (0.5.25 на Fabric 1.21.1): Tech Reborn, RS2, Ad Astra (тиры планет 2–5), Immersive Aircraft, полный RPG Series (5 классов + Skill Tree 200+ нод + Arsenal + Armory + Jewelry + Relics), боссы BOMD / Loot \u0026 Explore / AdventureZ / VoidZ, 12 Очей End Remastered, Кровавые луны Enhanced Celestials, Академия Штаба (J) и Dark Glass 3.0 UI.",
                          "mods":  [
                                       {
                                           "name":  "Tech Reborn",
@@ -483,10 +483,10 @@
                                       },
                                       {
                                           "name":  "MoreCulling",
-                                          "version":  "1.21.1-1.0.8",
+                                          "version":  "1.21.1-1.0.6",
                                           "category":  "FPS и графика",
                                           "summary":  "Умное отсечение невидимых граней блоков, рамок и механизмов (+FPS на базах)",
-                                          "url":  "https://modrinth.com/mod/51shyZVL/version/LekDmqLf"
+                                          "url":  "https://modrinth.com/mod/51shyZVL/version/1V6UtDhN"
                                       },
                                       {
                                           "name":  "Dynamic FPS",
@@ -508,6 +508,265 @@
                                           "category":  "Шейдеры",
                                           "summary":  "Лёгкие быстрые шейдеры для ноутбуков и средних видеокарт",
                                           "url":  "https://modrinth.com/shader/izsIPI7a/version/lmC9ppNR"
+                                      },
+                                      {
+                                          "name":  "Ad Astra",
+                                          "version":  "1.21.1-1.16.26-fabric",
+                                          "category":  "Контент",
+                                          "summary":  "Ракеты, скафандры, космические станции, Луна, Марс, Меркурий и Венера на энергии Tech Reborn",
+                                          "url":  "https://modrinth.com/mod/3ufwT9JF/version/R1Zh2VaO"
+                                      },
+                                      {
+                                          "name":  "Resourceful Lib",
+                                          "version":  "1.21-3.0.12",
+                                          "category":  "Утилиты",
+                                          "summary":  "Базовая библиотека для Ad Astra и Handcrafted",
+                                          "url":  "https://modrinth.com/mod/G1hIVOrD/version/Hf91FuVF"
+                                      },
+                                      {
+                                          "name":  "Resourceful Config",
+                                          "version":  "1.21-3.0.11",
+                                          "category":  "Утилиты",
+                                          "summary":  "Система конфигураций для Ad Astra",
+                                          "url":  "https://modrinth.com/mod/M1953qlQ/version/dQh99ERC"
+                                      },
+                                      {
+                                          "name":  "Common Storage Lib",
+                                          "version":  "1.21.1-0.0.10",
+                                          "category":  "Утилиты",
+                                          "summary":  "Унифицированная библиотека энергии и хранилищ для Ad Astra",
+                                          "url":  "https://modrinth.com/mod/RgLrNK7l/version/ovOlr0a1"
+                                      },
+                                      {
+                                          "name":  "Immersive Aircraft",
+                                          "version":  "1.7.0+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Бипланы, грузовые дирижабли, гирокоптеры и воздушный транспорт для экспедиций",
+                                          "url":  "https://modrinth.com/mod/x3HZvrj6/version/xOnNs6dK"
+                                      },
+                                      {
+                                          "name":  "Wizards (RPG Series)",
+                                          "version":  "3.1.3+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Школы магии Огня, Льда и Тайной магии, посохи, робы и книги заклинаний",
+                                          "url":  "https://modrinth.com/mod/NkGaQMDA/version/YXyLQF2i"
+                                      },
+                                      {
+                                          "name":  "Paladins \u0026 Priests (RPG)",
+                                          "version":  "3.1.3+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Классы Паладина и Жреца: боевые молоты, щиты, исцеление и баффы для отряда",
+                                          "url":  "https://modrinth.com/mod/FxXkHaLe/version/oxt4RIOL"
+                                      },
+                                      {
+                                          "name":  "Archers (RPG Series)",
+                                          "version":  "3.1.3+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Луки, арбалеты, колчаны, броня следопыта и боевые навыки лучника",
+                                          "url":  "https://modrinth.com/mod/QgooUXAJ/version/PADcptb0"
+                                      },
+                                      {
+                                          "name":  "Spell Engine",
+                                          "version":  "1.10.9+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Движок заклинаний, маны и алтарей привязки для RPG-классов",
+                                          "url":  "https://modrinth.com/mod/XvoWJaA2/version/PITgFMUu"
+                                      },
+                                      {
+                                          "name":  "Spell Power",
+                                          "version":  "1.6.0+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Характеристики магической силы, крита и скорости чтения заклинаний",
+                                          "url":  "https://modrinth.com/mod/8ooWzSQP/version/IyVyrKj8"
+                                      },
+                                      {
+                                          "name":  "Runes",
+                                          "version":  "1.3.2+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Алтарь рун и стихийные руны для чтения боевых заклинаний",
+                                          "url":  "https://modrinth.com/mod/lP9Yrr1E/version/MUfjgRc2"
+                                      },
+                                      {
+                                          "name":  "Armor Model API",
+                                          "version":  "1.1.0+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "3D-модели магических роб и RPG-брони",
+                                          "url":  "https://modrinth.com/mod/onz2NN2n/version/eqjiejBH"
+                                      },
+                                      {
+                                          "name":  "Structure Pool API",
+                                          "version":  "1.2.1+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Генерация магических башен и RPG-структур в деревнях",
+                                          "url":  "https://modrinth.com/mod/LrYZi08Q/version/Y6aBoKEl"
+                                      },
+                                      {
+                                          "name":  "Ranged Weapon API",
+                                          "version":  "3.0.0+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Механика луков, арбалетов и натяжения для Archers",
+                                          "url":  "https://modrinth.com/mod/AqaIIO6D/version/D23XVjUe"
+                                      },
+                                      {
+                                          "name":  "Better Combat",
+                                          "version":  "2.4.0+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Современная боевая система с анимациями комбо и точными хитбоксами оружия",
+                                          "url":  "https://modrinth.com/mod/5sy6g3kz/version/JJQpBecL"
+                                      },
+                                      {
+                                          "name":  "playerAnimator",
+                                          "version":  "2.0.4+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Плавные анимации боя, заклинаний и эмоций персонажа",
+                                          "url":  "https://modrinth.com/mod/gedNE4y2/version/CkedfDp3"
+                                      },
+                                      {
+                                          "name":  "Bosses of Mass Destruction",
+                                          "version":  "1.10.2-1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "4 эпических босса с фазами и уникальным лутом (Лич, Обсидилиф, Перчаточник, Пустотный цветок)",
+                                          "url":  "https://modrinth.com/mod/du3UfiLL/version/aSCbUUL1"
+                                      },
+                                      {
+                                          "name":  "GeckoLib",
+                                          "version":  "1.21.1-4.9.6",
+                                          "category":  "Утилиты",
+                                          "summary":  "3D-движок анимаций для боссов и мобов",
+                                          "url":  "https://modrinth.com/mod/8BmcQJ2H/version/RqHzSFlo"
+                                      },
+                                      {
+                                          "name":  "Handcrafted",
+                                          "version":  "1.21.1-4.0.3",
+                                          "category":  "Контент",
+                                          "summary":  "Уютная мебель, диваны, полки, посуда, флаги и трофеи боссов для базы",
+                                          "url":  "https://modrinth.com/mod/pJmCFF0p/version/f0pKpUWd"
+                                      },
+                                      {
+                                          "name":  "Rogues \u0026 Warriors (RPG)",
+                                          "version":  "3.1.3+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Классы Разбойника и Воина/Берсерка: кинжалы, секиры, рывки и боевые техники",
+                                          "url":  "https://modrinth.com/mod/3MKqoGuP/version/u72fV2Ep"
+                                      },
+                                      {
+                                          "name":  "Combat Roll",
+                                          "version":  "2.0.6+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Боевые перекаты и увороты от атак боссов",
+                                          "url":  "https://modrinth.com/mod/wGKYL7st/version/UkTSsgGt"
+                                      },
+                                      {
+                                          "name":  "Pufferfish\u0027s Skills",
+                                          "version":  "0.19.2-1.21-fabric",
+                                          "category":  "Утилиты",
+                                          "summary":  "Ядро системы веток развития и очков навыков",
+                                          "url":  "https://modrinth.com/mod/hqQqvaa4/version/ppOVyisF"
+                                      },
+                                      {
+                                          "name":  "Critical Strike",
+                                          "version":  "1.0.4+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Механика критического урона и шанса крита для RPG-билдов",
+                                          "url":  "https://modrinth.com/mod/ilvNBzFn/version/8Ci3W6fL"
+                                      },
+                                      {
+                                          "name":  "Skill Tree (RPG Series)",
+                                          "version":  "1.6.1+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Дерево прокачки на 200+ навыков под все 5 RPG-классов",
+                                          "url":  "https://modrinth.com/mod/PjDhruSC/version/DW1WcXvI"
+                                      },
+                                      {
+                                          "name":  "Shield API",
+                                          "version":  "2.2.0",
+                                          "category":  "Утилиты",
+                                          "summary":  "Библиотека продвинутых щитов и парирования для RPG Series",
+                                          "url":  "https://modrinth.com/mod/y9clIFY4/version/rdcTHSZH"
+                                      },
+                                      {
+                                          "name":  "Arsenal (RPG Series)",
+                                          "version":  "1.5.0+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "40+ легендарного оружия с пассивными навыками — выбивается в данжах и с боссов",
+                                          "url":  "https://modrinth.com/mod/LiP9Q3KV/version/uUEYqOXk"
+                                      },
+                                      {
+                                          "name":  "Armory (RPG Series)",
+                                          "version":  "1.5.2+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Эндгейм-сеты 3D-брони с бонусами комплекта для всех RPG-классов",
+                                          "url":  "https://modrinth.com/mod/PJvJUdGw/version/Dn09X5Dm"
+                                      },
+                                      {
+                                          "name":  "Jewelry (RPG Series)",
+                                          "version":  "2.5.1+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Кольца, ожерелья, самоцветы и ювелиры в слоты Trinkets",
+                                          "url":  "https://modrinth.com/mod/sNJAIjUm/version/Ky8x38tl"
+                                      },
+                                      {
+                                          "name":  "Relics (RPG Series)",
+                                          "version":  "1.4.0+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "40+ боевых реликвий с уникальными бонусами к магии, критам и перекатам",
+                                          "url":  "https://modrinth.com/mod/BDQucwF0/version/N9LYLPCa"
+                                      },
+                                      {
+                                          "name":  "More RPG Library",
+                                          "version":  "2.8.4+1.21.1",
+                                          "category":  "Утилиты",
+                                          "summary":  "Общая библиотека классов, эффектов и боссов для Loot \u0026 Explore",
+                                          "url":  "https://modrinth.com/mod/Wkc3lwHo/version/TdQ9DlJj"
+                                      },
+                                      {
+                                          "name":  "Loot \u0026 Explore",
+                                          "version":  "1.1.2+1.21.1",
+                                          "category":  "Контент",
+                                          "summary":  "Новые мировые боссы (Ледяной монарх и др.), данж-арены и эндгейм-дроп",
+                                          "url":  "https://modrinth.com/mod/GxOv67AE/version/AcadcexQ"
+                                      },
+                                      {
+                                          "name":  "AdventureZ",
+                                          "version":  "1.5.3",
+                                          "category":  "Контент",
+                                          "summary":  "Боссы Незера и Края (Чернокаменный Голем, Око) и позолоченный незерит",
+                                          "url":  "https://modrinth.com/mod/defK2XM3/version/TTVOzI0u"
+                                      },
+                                      {
+                                          "name":  "VoidZ",
+                                          "version":  "1.0.12",
+                                          "category":  "Контент",
+                                          "summary":  "Отдельное измерение Бездны и финальный рейдовый босс Void Shadow",
+                                          "url":  "https://modrinth.com/mod/OMiCHIwt/version/9ypopcWV"
+                                      },
+                                      {
+                                          "name":  "End Remastered",
+                                          "version":  "1.21.X-6.0.2",
+                                          "category":  "Контент",
+                                          "summary":  "12 уникальных Очей Края из данжей, боссов и космоса для открытия портала",
+                                          "url":  "https://modrinth.com/mod/ZJTGwAND/version/hZaVwWXz"
+                                      },
+                                      {
+                                          "name":  "CorgiLib",
+                                          "version":  "1.21.1-5.0.0.10",
+                                          "category":  "Утилиты",
+                                          "summary":  "Базовая библиотека для Enhanced Celestials",
+                                          "url":  "https://modrinth.com/mod/ziOp6EO8/version/srVXMYcH"
+                                      },
+                                      {
+                                          "name":  "Data Anchor",
+                                          "version":  "1.21.1-2.0.0.18",
+                                          "category":  "Утилиты",
+                                          "summary":  "Сетевая синхронизация мировых событий Enhanced Celestials",
+                                          "url":  "https://modrinth.com/mod/z2XEADmE/version/3Dc7hr5f"
+                                      },
+                                      {
+                                          "name":  "Enhanced Celestials",
+                                          "version":  "1.21.1-6.0.2.6",
+                                          "category":  "Контент",
+                                          "summary":  "Кровавые, Синие и Урожайные луны — ночные события и ивенты",
+                                          "url":  "https://modrinth.com/mod/2rL16t1O/version/8Jl5X4ms"
                                       }
                                   ]
                      }

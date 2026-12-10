@@ -48,7 +48,12 @@ namespace MajorCraftLauncher.Core
 
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            var handler = new HttpClientHandler
+            {
+                AllowAutoRedirect = true,
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+            };
+            var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/" + UpdaterService.GetCurrentVersionString());
             return client;
         }
@@ -86,21 +91,34 @@ namespace MajorCraftLauncher.Core
             foreach (string url in mirrors)
             {
                 ct.ThrowIfCancellationRequested();
+                if (!MinecraftInstaller.IsAllowedDownloadUrl(url)) continue;
                 try
                 {
                     log("[Runtime] Загружаем authlib-injector.jar с " + url + "…");
+                    string computedSha;
                     using (var req = new HttpRequestMessage(HttpMethod.Get, url))
                     using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                     {
                         if (!resp.IsSuccessStatusCode)
                             throw new HttpRequestException("HTTP " + (int)resp.StatusCode);
 
+                        using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
                         using (var input = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
                         using (var output = File.Create(tmpPath))
-                            await input.CopyToAsync(output, 65536, ct).ConfigureAwait(false);
+                        {
+                            byte[] buf = new byte[65536];
+                            while (true)
+                            {
+                                int n = await MinecraftInstaller.ReadWithTimeoutAsync(input, buf, 0, buf.Length, TimeSpan.FromSeconds(45), ct).ConfigureAwait(false);
+                                if (n == 0) break;
+                                hasher.AppendData(buf, 0, n);
+                                await output.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
+                            }
+                            computedSha = BitConverter.ToString(hasher.GetHashAndReset()).Replace("-", "");
+                        }
                     }
 
-                    if (!MatchesSha256(tmpPath, AuthlibInjectorSha256))
+                    if (!string.Equals(computedSha, AuthlibInjectorSha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Контрольная сумма SHA-256 authlib-injector.jar не совпала.");
 
                     LauncherConfig.AtomicMoveFile(tmpPath, target);
@@ -171,7 +189,7 @@ namespace MajorCraftLauncher.Core
             if (sources.Count == 0)
                 throw new InvalidOperationException("Не удалось получить список источников Java 21.");
 
-            string zipPath = Path.Combine(config.RuntimeDir, "temurin-jre21.zip.part");
+            string zipPath = null;
             string extractTmp = Path.Combine(config.RuntimeDir, "jre21-extract-" + Guid.NewGuid().ToString("N"));
             Exception lastErr = null;
             bool downloadedOk = false;
@@ -181,16 +199,29 @@ namespace MajorCraftLauncher.Core
                 foreach (var src in sources)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (!MinecraftInstaller.IsAllowedDownloadUrl(src.Url)) continue;
+                    string srcPartPath = Path.Combine(config.RuntimeDir, "temurin-jre21-" + ShortUrlHash(src.Url + "|" + (src.ExpectedSha256 ?? "")) + ".zip.part");
                     try
                     {
                         log("[Java] Источник JRE 21: " + src.Label + " (" + src.Url + ")");
-                        await DownloadWithRangeResumeAsync(src.Url, zipPath, src.ExpectedSha256, src.ExpectedSize, "Шаг 1/5 · Загрузка Java 21", "Temurin JRE 21", progress, ct).ConfigureAwait(false);
-                        if (!string.IsNullOrWhiteSpace(src.ExpectedSha256) && !MatchesSha256(zipPath, src.ExpectedSha256))
+                        bool hadPriorPart = File.Exists(srcPartPath) && new FileInfo(srcPartPath).Length > 0;
+                        await DownloadWithRangeResumeAsync(src.Url, srcPartPath, src.ExpectedSha256, src.ExpectedSize, "Шаг 1/5 · Загрузка Java 21", "Temurin JRE 21", progress, ct, 0).ConfigureAwait(false);
+                        if (!string.IsNullOrWhiteSpace(src.ExpectedSha256) && !MatchesSha256(srcPartPath, src.ExpectedSha256))
                         {
-                            try { File.Delete(zipPath); } catch { }
-                            throw new InvalidDataException("Контрольная сумма SHA-256 архива Java 21 не совпала!");
+                            try { File.Delete(srcPartPath); } catch { }
+                            if (hadPriorPart)
+                            {
+                                log("[Java] Повреждённый .part-файл удалён — повторяем полную загрузку с начала…");
+                                await DownloadWithRangeResumeAsync(src.Url, srcPartPath, src.ExpectedSha256, src.ExpectedSize, "Шаг 1/5 · Загрузка Java 21", "Temurin JRE 21", progress, ct, 0).ConfigureAwait(false);
+                            }
+                            if (!MatchesSha256(srcPartPath, src.ExpectedSha256))
+                            {
+                                try { File.Delete(srcPartPath); } catch { }
+                                throw new InvalidDataException("Контрольная сумма SHA-256 архива Java 21 не совпала!");
+                            }
                         }
                         log("[Java] Архив Temurin JRE 21 проверен по SHA-256.");
+                        zipPath = srcPartPath;
                         downloadedOk = true;
                         break;
                     }
@@ -218,20 +249,35 @@ namespace MajorCraftLauncher.Core
                     SafeExtractZip(zipPath, extractTmp);
 
                     string oldDir = managedDir + ".old-" + Guid.NewGuid().ToString("N");
-                    if (Directory.Exists(managedDir))
-                        Directory.Move(managedDir, oldDir);
+                    bool movedOld = false;
+                    try
+                    {
+                        if (Directory.Exists(managedDir))
+                        {
+                            Directory.Move(managedDir, oldDir);
+                            movedOld = true;
+                        }
 
-                    var subDirs = Directory.GetDirectories(extractTmp);
-                    if (subDirs.Length == 1 && Directory.GetFiles(extractTmp).Length == 0)
-                        Directory.Move(subDirs[0], managedDir);
-                    else
-                        Directory.Move(extractTmp, managedDir);
+                        var subDirs = Directory.GetDirectories(extractTmp);
+                        if (subDirs.Length == 1 && Directory.GetFiles(extractTmp).Length == 0)
+                            Directory.Move(subDirs[0], managedDir);
+                        else
+                            Directory.Move(extractTmp, managedDir);
 
-                    File.WriteAllText(readyMarker, DateTime.UtcNow.ToString("o"), LauncherConfig.Utf8NoBom);
-                    try { if (Directory.Exists(oldDir)) Directory.Delete(oldDir, true); } catch { }
+                        File.WriteAllText(readyMarker, DateTime.UtcNow.ToString("o"), LauncherConfig.Utf8NoBom);
+                        try { if (Directory.Exists(oldDir)) Directory.Delete(oldDir, true); } catch { }
+                    }
+                    catch
+                    {
+                        if (movedOld && !Directory.Exists(managedDir) && Directory.Exists(oldDir))
+                        {
+                            try { Directory.Move(oldDir, managedDir); } catch { }
+                        }
+                        throw;
+                    }
                 }, ct).ConfigureAwait(false);
 
-                try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch { }
+                try { if (!string.IsNullOrEmpty(zipPath) && File.Exists(zipPath)) File.Delete(zipPath); } catch { }
 
                 managedJava = FindJavawInTree(managedDir);
                 var result = ProbeJava(managedJava);
@@ -272,13 +318,16 @@ namespace MajorCraftLauncher.Core
                 string fullUrl = mirror.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                     ? mirror.Url
                     : siteOrigin + (mirror.Url.StartsWith("/") ? mirror.Url : "/" + mirror.Url);
-                list.Add(new RuntimeSource
+                if (MinecraftInstaller.IsAllowedDownloadUrl(fullUrl))
                 {
-                    Label = "world404.ru mirror",
-                    Url = fullUrl,
-                    ExpectedSha256 = mirror.Sha256,
-                    ExpectedSize = mirror.Size ?? 0
-                });
+                    list.Add(new RuntimeSource
+                    {
+                        Label = "world404.ru mirror",
+                        Url = fullUrl,
+                        ExpectedSha256 = mirror.Sha256,
+                        ExpectedSize = mirror.Size ?? 0
+                    });
+                }
             }
 
             // 2. Query Adoptium API v3 JSON for official download URL + exact SHA-256 checksum
@@ -298,7 +347,7 @@ namespace MajorCraftLauncher.Core
                         string link = pkg != null && pkg.ContainsKey("link") ? pkg["link"]?.ToString() : null;
                         string sha = pkg != null && pkg.ContainsKey("checksum") ? pkg["checksum"]?.ToString() : null;
                         long size = pkg != null && pkg.ContainsKey("size") && pkg["size"] != null ? Convert.ToInt64(pkg["size"]) : 0;
-                        if (!string.IsNullOrWhiteSpace(link) && !string.IsNullOrWhiteSpace(sha))
+                        if (!string.IsNullOrWhiteSpace(link) && !string.IsNullOrWhiteSpace(sha) && MinecraftInstaller.IsAllowedDownloadUrl(link))
                         {
                             list.Add(new RuntimeSource
                             {
@@ -320,6 +369,15 @@ namespace MajorCraftLauncher.Core
             return list;
         }
 
+        private static string ShortUrlHash(string url)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(url ?? ""));
+                return BitConverter.ToString(h, 0, 6).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
         private static async Task DownloadWithRangeResumeAsync(
             string url,
             string partPath,
@@ -328,7 +386,8 @@ namespace MajorCraftLauncher.Core
             string stageTitle,
             string label,
             IProgress<ProgressUpdate> progress,
-            CancellationToken ct)
+            CancellationToken ct,
+            int rangeRetry = 0)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(partPath));
             if (File.Exists(partPath) && !string.IsNullOrWhiteSpace(expectedSha256) && MatchesSha256(partPath, expectedSha256))
@@ -350,9 +409,10 @@ namespace MajorCraftLauncher.Core
                 {
                     if (resp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
                     {
+                        if (rangeRetry >= 1)
+                            throw new HttpRequestException("HTTP 416 Range Not Satisfiable");
                         File.Delete(partPath);
-                        existingLen = 0;
-                        await DownloadWithRangeResumeAsync(url, partPath, expectedSha256, expectedSize, stageTitle, label, progress, ct).ConfigureAwait(false);
+                        await DownloadWithRangeResumeAsync(url, partPath, expectedSha256, expectedSize, stageTitle, label, progress, ct, rangeRetry + 1).ConfigureAwait(false);
                         return;
                     }
 
@@ -374,7 +434,7 @@ namespace MajorCraftLauncher.Core
                         var buffer = new byte[65536];
                         while (true)
                         {
-                            int n = await input.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false);
+                            int n = await MinecraftInstaller.ReadWithTimeoutAsync(input, buffer, 0, buffer.Length, TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
                             if (n == 0) break;
                             await output.WriteAsync(buffer, 0, n, ct).ConfigureAwait(false);
                             received += n;
@@ -414,9 +474,14 @@ namespace MajorCraftLauncher.Core
                 {
                     if (string.IsNullOrEmpty(entry.FullName)) continue;
                     string clean = entry.FullName.Replace('\\', '/');
+                    while (clean.StartsWith("./", StringComparison.Ordinal))
+                        clean = clean.Substring(2);
+                    if (string.IsNullOrEmpty(clean) || clean == ".") continue;
                     if (clean.EndsWith("/"))
                     {
-                        string dirPath = LauncherConfig.SafeCombineUnderRoot(destinationDir, clean.TrimEnd('/'));
+                        string trimmedDir = clean.TrimEnd('/');
+                        if (string.IsNullOrEmpty(trimmedDir) || trimmedDir == ".") continue;
+                        string dirPath = LauncherConfig.SafeCombineUnderRoot(destinationDir, trimmedDir);
                         Directory.CreateDirectory(dirPath);
                         continue;
                     }
@@ -504,7 +569,10 @@ namespace MajorCraftLauncher.Core
                         try { p.Kill(); } catch { }
                         return null;
                     }
-                    string output = (errTask.Result ?? "") + "\n" + (stdTask.Result ?? "");
+                    Task.WhenAll(errTask, stdTask).Wait(1000);
+                    string errText = errTask.IsCompleted && !errTask.IsFaulted ? (errTask.Result ?? "") : "";
+                    string stdText = stdTask.IsCompleted && !stdTask.IsFaulted ? (stdTask.Result ?? "") : "";
+                    string output = errText + "\n" + stdText;
                     return ParseJavaVersionOutput(javawPath, output);
                 }
             }

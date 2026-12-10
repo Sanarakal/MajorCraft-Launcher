@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
@@ -20,10 +21,15 @@ namespace MajorCraftLauncher.Core
 
         private readonly object sync = new object();
         private NamedPipeClientStream pipe;
-        private bool connected;
-        private bool disposed;
+        private volatile bool connected;
+        private volatile bool disposed;
+        private volatile bool enabled = true;
 
-        public bool Enabled { get; set; } = true;
+        public bool Enabled
+        {
+            get => enabled;
+            set => enabled = value;
+        }
 
         public void UpdatePresenceAsync(string details, string state, long? startTimestampUnix = null)
         {
@@ -46,6 +52,11 @@ namespace MajorCraftLauncher.Core
                                 {
                                     ["label"] = "Портал world404.ru",
                                     ["url"] = "https://world404.ru"
+                                },
+                                new Dictionary<string, object>
+                                {
+                                    ["label"] = "Форум и 3D-карта",
+                                    ["url"] = "https://world404.ru/forum"
                                 }
                             }
                         };
@@ -73,6 +84,10 @@ namespace MajorCraftLauncher.Core
                     {
                         DisconnectInternal();
                     }
+                    finally
+                    {
+                        if (disposed) DisconnectInternal();
+                    }
                 }
             });
         }
@@ -84,6 +99,11 @@ namespace MajorCraftLauncher.Core
             {
                 lock (sync)
                 {
+                    if (disposed)
+                    {
+                        DisconnectInternal();
+                        return;
+                    }
                     if (!connected || pipe == null) return;
                     try
                     {
@@ -102,8 +122,31 @@ namespace MajorCraftLauncher.Core
                     {
                         DisconnectInternal();
                     }
+                    finally
+                    {
+                        if (disposed) DisconnectInternal();
+                    }
                 }
             });
+        }
+
+        private static string[] FindAvailableDiscordPipes()
+        {
+            try
+            {
+                var found = new List<string>();
+                foreach (string p in Directory.GetFiles(@"\\.\pipe\", "discord-ipc-*"))
+                {
+                    string name = Path.GetFileName(p);
+                    if (!string.IsNullOrEmpty(name)) found.Add(name);
+                }
+                found.Sort(StringComparer.OrdinalIgnoreCase);
+                return found.ToArray();
+            }
+            catch
+            {
+                return new string[0];
+            }
         }
 
         private bool EnsureConnected()
@@ -111,12 +154,15 @@ namespace MajorCraftLauncher.Core
             if (connected && pipe != null && pipe.IsConnected) return true;
             DisconnectInternal();
 
-            for (int i = 0; i <= 9; i++)
+            string[] pipes = FindAvailableDiscordPipes();
+            if (pipes.Length == 0) return false;
+
+            foreach (string pipeName in pipes)
             {
                 NamedPipeClientStream candidate = null;
                 try
                 {
-                    candidate = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.None);
+                    candidate = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                     candidate.Connect(120);
                     pipe = candidate;
                     var hs = new Dictionary<string, object>
@@ -125,8 +171,13 @@ namespace MajorCraftLauncher.Core
                         ["client_id"] = DefaultClientId
                     };
                     WriteFrame(0, new JavaScriptSerializer().Serialize(hs));
-                    // Consume handshake reply frame (best-effort with bounded timeout)
+                    // Consume handshake reply frame (best-effort with abortable timeout)
                     ReadFrameBestEffort(450);
+                    if (pipe == null || !pipe.IsConnected)
+                    {
+                        DisconnectInternal();
+                        continue;
+                    }
                     connected = true;
                     return true;
                 }
@@ -141,35 +192,41 @@ namespace MajorCraftLauncher.Core
 
         private void ReadFrameBestEffort(int timeoutMs)
         {
-            if (pipe == null || !pipe.IsConnected) return;
+            var current = pipe;
+            if (current == null || !current.IsConnected) return;
             try
             {
-                var readTask = Task.Run(() =>
+                using (var cts = new CancellationTokenSource(timeoutMs))
+                using (cts.Token.Register(() => { try { current.Dispose(); } catch { } }))
                 {
-                    byte[] header = new byte[8];
-                    int read = 0;
-                    while (read < 8)
-                    {
-                        int n = pipe.Read(header, read, 8 - read);
-                        if (n <= 0) return;
-                        read += n;
-                    }
-                    int len = BitConverter.ToInt32(header, 4);
-                    if (len > 0 && len <= 65536)
-                    {
-                        byte[] payload = new byte[len];
-                        int pr = 0;
-                        while (pr < len)
-                        {
-                            int n = pipe.Read(payload, pr, len - pr);
-                            if (n <= 0) break;
-                            pr += n;
-                        }
-                    }
-                });
-                readTask.Wait(timeoutMs);
+                    ReadFrameAsync(current, cts.Token).GetAwaiter().GetResult();
+                }
             }
             catch { }
+        }
+
+        private static async Task ReadFrameAsync(NamedPipeClientStream stream, CancellationToken ct)
+        {
+            byte[] header = new byte[8];
+            int read = 0;
+            while (read < 8)
+            {
+                int n = await stream.ReadAsync(header, read, 8 - read, ct).ConfigureAwait(false);
+                if (n <= 0) return;
+                read += n;
+            }
+            int len = BitConverter.ToInt32(header, 4);
+            if (len > 0 && len <= 65536)
+            {
+                byte[] payload = new byte[len];
+                int pr = 0;
+                while (pr < len)
+                {
+                    int n = await stream.ReadAsync(payload, pr, len - pr, ct).ConfigureAwait(false);
+                    if (n <= 0) break;
+                    pr += n;
+                }
+            }
         }
 
         private void WriteFrame(int opcode, string jsonText)
@@ -193,11 +250,31 @@ namespace MajorCraftLauncher.Core
 
         public void Dispose()
         {
-            lock (sync)
+            bool lockTaken = false;
+            try
             {
-                if (disposed) return;
                 disposed = true;
+                Monitor.TryEnter(sync, 200, ref lockTaken);
+                if (!lockTaken) return;
+                if (connected && pipe != null && pipe.IsConnected)
+                {
+                    try
+                    {
+                        var payload = new Dictionary<string, object>
+                        {
+                            ["cmd"] = "SET_ACTIVITY",
+                            ["args"] = new Dictionary<string, object> { ["pid"] = Process.GetCurrentProcess().Id },
+                            ["nonce"] = Guid.NewGuid().ToString("N")
+                        };
+                        WriteFrame(1, new JavaScriptSerializer().Serialize(payload));
+                    }
+                    catch { }
+                }
                 DisconnectInternal();
+            }
+            finally
+            {
+                if (lockTaken) Monitor.Exit(sync);
             }
         }
     }

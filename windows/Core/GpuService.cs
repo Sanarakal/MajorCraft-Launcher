@@ -18,22 +18,27 @@ namespace MajorCraftLauncher.Core
         public bool IsDiscrete { get; set; }
         public string RecommendedPreset { get; set; } // "ultra" | "fast" | "off"
 
-        public string ShortBadge
+        public string ShortBadge => GetShortBadge("ru");
+
+        public string GetShortBadge(string lang)
         {
-            get
+            string clean = (Name ?? "GPU")
+                .Replace("NVIDIA GeForce ", "")
+                .Replace("AMD Radeon(TM) ", "Radeon ")
+                .Replace("AMD Radeon ", "Radeon ")
+                .Replace("Intel(R) ", "Intel ")
+                .Replace(" Graphics", "")
+                .Trim();
+            if (clean.Length > 26) clean = clean.Substring(0, 26).Trim() + "…";
+            if (DedicatedVramMb >= 1024)
             {
-                string clean = (Name ?? "GPU")
-                    .Replace("NVIDIA GeForce ", "")
-                    .Replace("AMD Radeon(TM) ", "Radeon ")
-                    .Replace("AMD Radeon ", "Radeon ")
-                    .Replace("Intel(R) ", "Intel ")
-                    .Replace(" Graphics", "")
-                    .Trim();
-                if (clean.Length > 26) clean = clean.Substring(0, 26).Trim() + "…";
-                if (DedicatedVramMb >= 1024)
-                    return string.Format("{0} · {1:0.#} ГБ", clean, DedicatedVramMb / 1024.0);
-                return clean;
+                bool en = string.Equals(LocalizationService.NormalizeLang(lang), "en", StringComparison.Ordinal);
+                return string.Format(
+                    en ? System.Globalization.CultureInfo.InvariantCulture : System.Globalization.CultureInfo.CurrentCulture,
+                    en ? "{0} · {1:0.#} GB" : "{0} · {1:0.#} ГБ",
+                    clean, DedicatedVramMb / 1024.0);
             }
+            return clean;
         }
     }
 
@@ -125,8 +130,21 @@ namespace MajorCraftLauncher.Core
         public static GpuAdapterInfo ClassifyAdapter(string name, uint vendorId, ulong dedicatedVramMb, ulong sharedMemMb, bool isSoftware)
         {
             string n = name ?? "Unknown GPU";
+            bool looksIntelArcOrXe = vendorId == VendorIntel && (
+                n.IndexOf("Arc", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Iris Xe", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Iris(R) Xe", StringComparison.OrdinalIgnoreCase) >= 0);
             bool looksIntegratedIntel = vendorId == VendorIntel &&
                 (n.IndexOf("Arc", StringComparison.OrdinalIgnoreCase) < 0 || dedicatedVramMb < 2048);
+            bool looksFastAmdApu = vendorId == VendorAmd && (
+                n.IndexOf("660M", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("680M", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("740M", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("760M", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("780M", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("860M", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("880M", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("890M", StringComparison.OrdinalIgnoreCase) >= 0);
             bool looksIntegratedAmd = vendorId == VendorAmd && dedicatedVramMb < 1536;
             bool isDiscrete = !isSoftware && !looksIntegratedIntel && !looksIntegratedAmd &&
                 (vendorId == VendorNvidia || vendorId == VendorAmd || vendorId == VendorIntel) && dedicatedVramMb >= 1536;
@@ -140,21 +158,16 @@ namespace MajorCraftLauncher.Core
             {
                 preset = PresetUltra;
             }
-            else if (isDiscrete && dedicatedVramMb >= 1800)
+            else if ((isDiscrete && dedicatedVramMb >= 1800) || looksFastAmdApu || looksIntelArcOrXe)
             {
-                preset = PresetFast;
-            }
-            else if (!isDiscrete && (n.IndexOf("780M", StringComparison.OrdinalIgnoreCase) >= 0
-                || n.IndexOf("880M", StringComparison.OrdinalIgnoreCase) >= 0
-                || n.IndexOf("890M", StringComparison.OrdinalIgnoreCase) >= 0
-                || n.IndexOf("680M", StringComparison.OrdinalIgnoreCase) >= 0
-                || n.IndexOf("Arc", StringComparison.OrdinalIgnoreCase) >= 0
-                || n.IndexOf("Iris Xe", StringComparison.OrdinalIgnoreCase) >= 0))
-            {
+                // @feature:first-launch-options-and-lowend — умный выбор шейдеров (MakeUp-UltraFast от 1.8 ГБ VRAM / быстрых APU, на старых iGPU — без шейдеров)
+                // Mid-tier discrete GPUs (>= 2 GB VRAM) and modern RDNA2/3 / Iris Xe APUs run MakeUp-UltraFast smoothly.
                 preset = PresetFast;
             }
             else
             {
+                // Older/integrated GPUs (Intel HD/UHD, legacy < 1.8 GB VRAM cards) default to shader-free Max FPS
+                // to avoid 30-90s Iris shader compile freezes and spawn lag (still 1-click toggleable via K).
                 preset = PresetOff;
             }
 
@@ -170,6 +183,17 @@ namespace MajorCraftLauncher.Core
             };
         }
 
+        public static bool IsLowEndHardware(GpuAdapterInfo gpu, int processorCount, ulong totalSystemRamMb)
+        {
+            if (gpu == null || gpu.IsSoftware || string.Equals(gpu.RecommendedPreset, PresetOff, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (processorCount > 0 && processorCount <= 4)
+                return true;
+            if (totalSystemRamMb > 0 && totalSystemRamMb <= 8500)
+                return true;
+            return false;
+        }
+
         public static GpuAdapterInfo SelectBestAdapter(List<GpuAdapterInfo> adapters)
         {
             if (adapters == null || adapters.Count == 0)
@@ -179,7 +203,7 @@ namespace MajorCraftLauncher.Core
                     Name = "Видеокарта Windows",
                     DedicatedVramMb = 0,
                     IsDiscrete = false,
-                    RecommendedPreset = PresetFast
+                    RecommendedPreset = PresetOff
                 };
             }
 
@@ -198,26 +222,28 @@ namespace MajorCraftLauncher.Core
             return gpu?.RecommendedPreset ?? PresetFast;
         }
 
-        public static string GetPresetDisplayName(string preset, GpuAdapterInfo gpu = null)
+        public static string GetPresetDisplayName(string preset, GpuAdapterInfo gpu = null, string lang = "ru")
         {
+            bool en = string.Equals(LocalizationService.NormalizeLang(lang), "en", StringComparison.Ordinal);
             switch ((preset ?? PresetAuto).Trim().ToLowerInvariant())
             {
-                case PresetUltra: return "Ультра · Complementary";
-                case PresetFast: return "Баланс · MakeUp Fast";
-                case PresetOff: return "Макс FPS · Без шейдеров";
+                case PresetUltra: return en ? "Ultra · Complementary" : "Ультра · Complementary";
+                case PresetFast: return en ? "Balanced · MakeUp Fast" : "Баланс · MakeUp Fast";
+                case PresetOff: return en ? "Max FPS · No Shaders" : "Макс FPS · Без шейдеров";
                 default:
                     string rec = gpu?.RecommendedPreset ?? PresetFast;
-                    return "Авто (" + GetPresetShortName(rec) + ")";
+                    return (en ? "Auto (" : "Авто (") + GetPresetShortName(rec, lang) + ")";
             }
         }
 
-        public static string GetPresetShortName(string effectivePreset)
+        public static string GetPresetShortName(string effectivePreset, string lang = "ru")
         {
+            bool en = string.Equals(LocalizationService.NormalizeLang(lang), "en", StringComparison.Ordinal);
             switch ((effectivePreset ?? "").Trim().ToLowerInvariant())
             {
                 case PresetUltra: return "Complementary";
                 case PresetFast: return "MakeUp Fast";
-                default: return "Без шейдеров";
+                default: return en ? "No Shaders" : "Без шейдеров";
             }
         }
 
@@ -236,9 +262,10 @@ namespace MajorCraftLauncher.Core
                 {
                     if (key == null) return false;
                     string current = key.GetValue(fullPath) as string;
-                    if (!string.Equals(current, "GpuPreference=2;", StringComparison.OrdinalIgnoreCase))
+                    string updated = MergeHighPerfGpuPreference(current);
+                    if (!string.Equals(current, updated, StringComparison.OrdinalIgnoreCase))
                     {
-                        key.SetValue(fullPath, "GpuPreference=2;", RegistryValueKind.String);
+                        key.SetValue(fullPath, updated, RegistryValueKind.String);
                         log?.Invoke("[GPU] Назначена высокопроизводительная видеокарта Windows (GpuPreference=2) для " + Path.GetFileName(fullPath));
                     }
                     return true;
@@ -248,6 +275,27 @@ namespace MajorCraftLauncher.Core
             {
                 return false;
             }
+        }
+
+        internal static string MergeHighPerfGpuPreference(string existing)
+        {
+            if (string.IsNullOrWhiteSpace(existing)) return "GpuPreference=2;";
+            var tokens = existing.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(t => t.Trim())
+                .Where(t => !string.IsNullOrEmpty(t))
+                .ToList();
+            bool replaced = false;
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                if (tokens[i].StartsWith("GpuPreference=", StringComparison.OrdinalIgnoreCase))
+                {
+                    tokens[i] = "GpuPreference=2";
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) tokens.Add("GpuPreference=2");
+            return string.Join(";", tokens) + ";";
         }
 
         /// <summary>
@@ -262,6 +310,23 @@ namespace MajorCraftLauncher.Core
 
             bool enableShaders = effectivePreset == PresetUltra || effectivePreset == PresetFast;
             string shaderPack = effectivePreset == PresetFast ? ShaderFastFile : ShaderUltraFile;
+            if (enableShaders)
+            {
+                string shadersDir = Path.Combine(instanceDir, "shaderpacks");
+                if (Directory.Exists(shadersDir) && !File.Exists(Path.Combine(shadersDir, shaderPack)))
+                {
+                    string prefix = effectivePreset == PresetFast ? "MakeUp" : "Complementary";
+                    try
+                    {
+                        string match = Directory.EnumerateFiles(shadersDir, "*.zip")
+                            .Select(Path.GetFileName)
+                            .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n) && n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                        if (!string.IsNullOrWhiteSpace(match))
+                            shaderPack = match;
+                    }
+                    catch { }
+                }
+            }
 
             var lines = new List<string>();
             if (File.Exists(irisPath))

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -19,13 +20,60 @@ namespace MajorCraftLauncher.Core
 
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var handler = new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+            };
+            var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/" + UpdaterService.GetCurrentVersionString());
             return client;
         }
 
+        private const int MaxAuthJsonBytes = 1024 * 1024;
+        private const int MaxTextureBytes = 4 * 1024 * 1024;
+
+        private static async Task<byte[]> ReadResponseBytesCappedAsync(HttpResponseMessage resp, int maxBytes, CancellationToken ct)
+        {
+            if (resp.Content.Headers.ContentLength.HasValue && resp.Content.Headers.ContentLength.Value > maxBytes)
+                throw new InvalidDataException("Размер ответа сервера превышает безопасный лимит.");
+            using (var stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using (var ms = new MemoryStream())
+            {
+                byte[] buffer = new byte[8192];
+                int total = 0;
+                int read;
+                while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
+                {
+                    total += read;
+                    if (total > maxBytes)
+                        throw new InvalidDataException("Размер тела ответа превышает безопасный лимит.");
+                    ms.Write(buffer, 0, read);
+                }
+                return ms.ToArray();
+            }
+        }
+
+        private static async Task<string> ReadResponseStringCappedAsync(HttpResponseMessage resp, int maxBytes, CancellationToken ct)
+        {
+            byte[] bytes = await ReadResponseBytesCappedAsync(resp, maxBytes, ct).ConfigureAwait(false);
+            return Encoding.UTF8.GetString(bytes);
+        }
+
         private static JavaScriptSerializer CreateJson() =>
             new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
+
+        private static Dictionary<string, object> TryParseJsonDict(JavaScriptSerializer json, HttpResponseMessage resp, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            string mediaType = resp?.Content?.Headers?.ContentType?.MediaType;
+            if (!string.IsNullOrWhiteSpace(mediaType)
+                && mediaType.IndexOf("json", StringComparison.OrdinalIgnoreCase) < 0
+                && !text.TrimStart().StartsWith("{", StringComparison.Ordinal))
+                return null;
+            try { return json.DeserializeObject(text) as Dictionary<string, object>; }
+            catch { return null; }
+        }
 
         public async Task<ActiveAccount> AuthenticateAsync(string authServerUrl, string loginInput, string password, CancellationToken ct = default)
         {
@@ -33,7 +81,9 @@ namespace MajorCraftLauncher.Core
                 throw new InvalidOperationException("Введи никнейм (или e-mail) и пароль.");
 
             var json = CreateJson();
-            string baseUrl = authServerUrl.Trim().TrimEnd('/');
+            string baseUrl = (authServerUrl ?? "").Trim().TrimEnd('/');
+            if (!LauncherConfig.IsTrustedOriginUrl(baseUrl, allowGitHub: false))
+                throw new InvalidOperationException("Недоверенный адрес сервера авторизации (требуется HTTPS world404.ru).");
             string clientToken = Guid.NewGuid().ToString("N");
             var payload = new Dictionary<string, object>
             {
@@ -48,10 +98,10 @@ namespace MajorCraftLauncher.Core
             using (var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/authserver/authenticate"))
             {
                 req.Content = new StringContent(body, LauncherConfig.Utf8NoBom, "application/json");
-                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
-                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    string text = await ReadResponseStringCappedAsync(resp, MaxAuthJsonBytes, ct).ConfigureAwait(false);
+                    var dict = TryParseJsonDict(json, resp, text);
                     if (!resp.IsSuccessStatusCode)
                     {
                         string msg = ExtractError(dict, (int)resp.StatusCode);
@@ -118,11 +168,11 @@ namespace MajorCraftLauncher.Core
                 using (var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/authserver/refresh"))
                 {
                     req.Content = new StringContent(body, LauncherConfig.Utf8NoBom, "application/json");
-                    using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                    using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                     {
                         if (!resp.IsSuccessStatusCode) return false;
-                        string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                        string text = await ReadResponseStringCappedAsync(resp, MaxAuthJsonBytes, ct).ConfigureAwait(false);
+                        var dict = TryParseJsonDict(json, resp, text);
                         string newToken = GetStr(dict, "accessToken");
                         if (string.IsNullOrWhiteSpace(newToken)) return false;
                         account.AccessToken = newToken;
@@ -178,11 +228,11 @@ namespace MajorCraftLauncher.Core
                 string cleanUuid = account.Uuid.Replace("-", "");
                 string url = account.AuthServerUrl.TrimEnd('/') + "/sessionserver/session/minecraft/profile/" + cleanUuid + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 using (var req = new HttpRequestMessage(HttpMethod.Get, url))
-                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode) return;
-                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    string text = await ReadResponseStringCappedAsync(resp, MaxAuthJsonBytes, ct).ConfigureAwait(false);
+                    var dict = TryParseJsonDict(json, resp, text);
                     if (dict == null || !dict.ContainsKey("properties")) return;
                     var props = dict["properties"] as object[];
                     if (props == null) return;
@@ -228,13 +278,15 @@ namespace MajorCraftLauncher.Core
             try
             {
                 string url = account.SkinUrl;
+                if (!MinecraftInstaller.IsAllowedDownloadUrl(url))
+                    return null;
                 if (forceRefresh)
                     url += (url.Contains("?") ? "&" : "?") + "t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 using (var req = new HttpRequestMessage(HttpMethod.Get, url))
-                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode) return null;
-                    return await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    return await ReadResponseBytesCappedAsync(resp, MaxTextureBytes, ct).ConfigureAwait(false);
                 }
             }
             catch
@@ -251,13 +303,15 @@ namespace MajorCraftLauncher.Core
             try
             {
                 string url = account.CapeUrl;
+                if (!MinecraftInstaller.IsAllowedDownloadUrl(url))
+                    return null;
                 if (forceRefresh)
                     url += (url.Contains("?") ? "&" : "?") + "t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 using (var req = new HttpRequestMessage(HttpMethod.Get, url))
-                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode) return null;
-                    return await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    return await ReadResponseBytesCappedAsync(resp, MaxTextureBytes, ct).ConfigureAwait(false);
                 }
             }
             catch
@@ -279,14 +333,16 @@ namespace MajorCraftLauncher.Core
 
         private static string ResolveSiteOrigin(ActiveAccount account, string fallbackSiteUrl)
         {
-            if (!string.IsNullOrWhiteSpace(fallbackSiteUrl))
+            if (LauncherConfig.IsTrustedOriginUrl(fallbackSiteUrl, allowGitHub: false))
                 return fallbackSiteUrl.Trim().TrimEnd('/');
             if (!string.IsNullOrWhiteSpace(account?.AuthServerUrl))
             {
                 try
                 {
                     var uri = new Uri(account.AuthServerUrl);
-                    return uri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+                    string candidate = uri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+                    if (LauncherConfig.IsTrustedOriginUrl(candidate, allowGitHub: false))
+                        return candidate;
                 }
                 catch { }
             }
@@ -297,8 +353,8 @@ namespace MajorCraftLauncher.Core
         {
             if (account == null || string.IsNullOrWhiteSpace(account.AccessToken))
                 throw new InvalidOperationException("Сначала войди в аккаунт.");
-            if (pngBytes == null || pngBytes.Length < 33 || pngBytes.Length > 128 * 1024)
-                throw new InvalidOperationException("PNG-файл скина должен быть не больше 128 КБ.");
+            if (pngBytes == null || pngBytes.Length < 33 || pngBytes.Length > 1024 * 1024)
+                throw new InvalidOperationException("PNG-файл скина должен быть не больше 1 МБ.");
 
             var json = CreateJson();
             string origin = ResolveSiteOrigin(account, siteUrl);
@@ -311,10 +367,10 @@ namespace MajorCraftLauncher.Core
             {
                 req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + account.AccessToken);
                 req.Content = new StringContent(json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
-                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
-                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    string text = await ReadResponseStringCappedAsync(resp, MaxAuthJsonBytes, ct).ConfigureAwait(false);
+                    var dict = TryParseJsonDict(json, resp, text);
                     if (!resp.IsSuccessStatusCode)
                         throw new InvalidOperationException(ExtractError(dict, (int)resp.StatusCode));
                     account.SkinUrl = GetStr(dict, "skinUrl") ?? account.SkinUrl;
@@ -335,10 +391,10 @@ namespace MajorCraftLauncher.Core
             {
                 req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + account.AccessToken);
                 req.Content = new StringContent(json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
-                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
-                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    string text = await ReadResponseStringCappedAsync(resp, MaxAuthJsonBytes, ct).ConfigureAwait(false);
+                    var dict = TryParseJsonDict(json, resp, text);
                     if (!resp.IsSuccessStatusCode)
                         throw new InvalidOperationException(ExtractError(dict, (int)resp.StatusCode));
                     account.SkinModel = GetStr(dict, "skinModel") ?? (isSlim ? "slim" : "classic");
@@ -361,7 +417,7 @@ namespace MajorCraftLauncher.Core
                 {
                     if (!resp.IsSuccessStatusCode) return result;
                     string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    var dict = TryParseJsonDict(json, resp, text);
                     if (dict == null || !dict.ContainsKey("capes")) return result;
                     var arr = dict["capes"] as object[];
                     if (arr == null) return result;
@@ -398,15 +454,119 @@ namespace MajorCraftLauncher.Core
             {
                 req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + account.AccessToken);
                 req.Content = new StringContent(json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
-                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
-                    string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var dict = json.DeserializeObject(text) as Dictionary<string, object>;
+                    string text = await ReadResponseStringCappedAsync(resp, MaxAuthJsonBytes, ct).ConfigureAwait(false);
+                    var dict = TryParseJsonDict(json, resp, text);
                     if (!resp.IsSuccessStatusCode)
                         throw new InvalidOperationException(ExtractError(dict, (int)resp.StatusCode));
                     account.CapeUrl = GetStr(dict, "capeUrl");
                 }
             }
+        }
+
+        public async Task UploadCustomCapeAsync(ActiveAccount account, string siteUrl, byte[] imageBytes, CancellationToken ct = default)
+        {
+            if (account == null || string.IsNullOrWhiteSpace(account.AccessToken))
+                throw new InvalidOperationException("Сначала войди в аккаунт.");
+            if (imageBytes == null || imageBytes.Length < 33 || imageBytes.Length > 8 * 1024 * 1024)
+                throw new InvalidOperationException("Изображение плаща должно быть не больше 8 МБ.");
+
+            byte[] pngToSend = await Task.Run(() => PrepareHdCapePng(imageBytes), ct).ConfigureAwait(false);
+            var json = CreateJson();
+            string origin = ResolveSiteOrigin(account, siteUrl);
+            var payload = new Dictionary<string, object>
+            {
+                ["dataBase64"] = Convert.ToBase64String(pngToSend)
+            };
+            using (var req = new HttpRequestMessage(HttpMethod.Post, origin + "/api/account/cape/upload"))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + account.AccessToken);
+                req.Content = new StringContent(json.Serialize(payload), LauncherConfig.Utf8NoBom, "application/json");
+                using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                {
+                    string text = await ReadResponseStringCappedAsync(resp, MaxAuthJsonBytes, ct).ConfigureAwait(false);
+                    var dict = TryParseJsonDict(json, resp, text);
+                    if (!resp.IsSuccessStatusCode)
+                        throw new InvalidOperationException(ExtractError(dict, (int)resp.StatusCode));
+                    account.CapeUrl = GetStr(dict, "capeUrl") ?? account.CapeUrl;
+                }
+            }
+        }
+
+        private static byte[] PrepareHdCapePng(byte[] rawBytes)
+        {
+            bool isPng = rawBytes.Length >= 24 &&
+                         rawBytes[0] == 0x89 && rawBytes[1] == 0x50 && rawBytes[2] == 0x4E && rawBytes[3] == 0x47;
+            if (isPng && rawBytes.Length <= 1024 * 1024)
+            {
+                int w = (rawBytes[16] << 24) | (rawBytes[17] << 16) | (rawBytes[18] << 8) | rawBytes[19];
+                int h = (rawBytes[20] << 24) | (rawBytes[21] << 16) | (rawBytes[22] << 8) | rawBytes[23];
+                if (w >= 64 && w <= 1024 && (w % 64) == 0 && h == w / 2)
+                    return rawBytes;
+            }
+
+            using (var inMs = new MemoryStream(rawBytes))
+            using (var src = new Bitmap(inMs))
+            {
+                byte[] png512 = RenderArtworkCapeSheet(src, 512);
+                if (png512.Length <= 1024 * 1024) return png512;
+                return RenderArtworkCapeSheet(src, 256);
+            }
+        }
+
+        private static byte[] RenderArtworkCapeSheet(Bitmap src, int targetWidth)
+        {
+            int targetHeight = targetWidth / 2;
+            int s = targetWidth / 64;
+            using (var dst = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppArgb))
+            using (var g = Graphics.FromImage(dst))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.SmoothingMode = SmoothingMode.HighQuality;
+
+                using (var backing = new SolidBrush(Color.FromArgb(255, 14, 21, 38)))
+                {
+                    g.FillRectangle(backing, 0, 0, 22 * s, 17 * s);
+                    g.FillRectangle(backing, 22 * s, 0, 24 * s, 22 * s);
+                }
+
+                DrawCoverCrop(g, src, new Rectangle(1 * s, 1 * s, 10 * s, 16 * s));
+                DrawCoverCrop(g, src, new Rectangle(12 * s, 1 * s, 10 * s, 16 * s));
+                using (var shade = new SolidBrush(Color.FromArgb(115, 8, 12, 24)))
+                    g.FillRectangle(shade, 12 * s, 1 * s, 10 * s, 16 * s);
+
+                DrawCoverCrop(g, src, new Rectangle(24 * s, 2 * s, 10 * s, 20 * s));
+                DrawCoverCrop(g, src, new Rectangle(36 * s, 2 * s, 10 * s, 20 * s));
+                using (var shadeWing = new SolidBrush(Color.FromArgb(90, 8, 12, 24)))
+                    g.FillRectangle(shadeWing, 36 * s, 2 * s, 10 * s, 20 * s);
+
+                using (var outMs = new MemoryStream())
+                {
+                    dst.Save(outMs, ImageFormat.Png);
+                    return outMs.ToArray();
+                }
+            }
+        }
+
+        private static void DrawCoverCrop(Graphics g, Bitmap src, Rectangle dest)
+        {
+            float srcAspect = (float)src.Width / Math.Max(1, src.Height);
+            float dstAspect = (float)dest.Width / Math.Max(1, dest.Height);
+            float sx = 0, sy = 0, sw = src.Width, sh = src.Height;
+            if (srcAspect > dstAspect)
+            {
+                sw = src.Height * dstAspect;
+                sx = (src.Width - sw) / 2f;
+            }
+            else
+            {
+                sh = src.Width / dstAspect;
+                sy = (src.Height - sh) / 2f;
+            }
+            g.DrawImage(src, new RectangleF(dest.X, dest.Y, dest.Width, dest.Height), new RectangleF(sx, sy, sw, sh), GraphicsUnit.Pixel);
         }
 
         public static BitmapSource RenderHeadFromSkinPng(byte[] skinBytes)
@@ -418,7 +578,7 @@ namespace MajorCraftLauncher.Core
                 int scale = Math.Max(1, src.Width / 64);
                 using (var g = Graphics.FromImage(head))
                 {
-                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.InterpolationMode = scale >= 4 ? InterpolationMode.HighQualityBicubic : InterpolationMode.NearestNeighbor;
                     g.PixelOffsetMode = PixelOffsetMode.Half;
                     g.Clear(Color.FromArgb(255, 11, 17, 30));
 

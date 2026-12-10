@@ -18,6 +18,9 @@ namespace MajorCraftLauncher.Core
         private const int WM_NCHITTEST = 0x0084;
         private const int WM_NCLBUTTONDOWN = 0x00A1;
         private const int WM_NCLBUTTONUP = 0x00A2;
+        private const int WM_NCMOUSELEAVE = 0x02A2;
+        private const int WM_CANCELMODE = 0x001F;
+        private const int WM_CAPTURECHANGED = 0x0215;
         private const int HTMAXBUTTON = 9;
 
         private const uint DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
@@ -31,6 +34,8 @@ namespace MajorCraftLauncher.Core
         private readonly Window window;
         private readonly Func<FrameworkElement> getMaximizeButton;
         private readonly Action toggleMaximize;
+        private HwndSource attachedSource;
+        private bool isWin11;
         private bool snapHoverPressed;
 
         public bool IsMicaActive { get; private set; }
@@ -51,7 +56,9 @@ namespace MajorCraftLauncher.Core
             var hwndSource = HwndSource.FromHwnd(hwnd);
             if (hwndSource != null)
             {
+                attachedSource = hwndSource;
                 hwndSource.AddHook(WndProc);
+                window.Closed += OnWindowClosed;
             }
 
             try
@@ -59,7 +66,8 @@ namespace MajorCraftLauncher.Core
                 int dark = 1;
                 DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
 
-                if (IsWindows11OrNewer(out int build))
+                isWin11 = IsWindows11OrNewer(out int build);
+                if (isWin11)
                 {
                     int round = DWMWCP_ROUND;
                     DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
@@ -86,6 +94,16 @@ namespace MajorCraftLauncher.Core
             }
         }
 
+        private void OnWindowClosed(object sender, EventArgs e)
+        {
+            window.Closed -= OnWindowClosed;
+            if (attachedSource != null)
+            {
+                try { attachedSource.RemoveHook(WndProc); } catch { }
+                attachedSource = null;
+            }
+        }
+
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (msg == WM_GETMINMAXINFO)
@@ -95,25 +113,33 @@ namespace MajorCraftLauncher.Core
                 return IntPtr.Zero;
             }
 
-            if (msg == WM_NCHITTEST && IsPointOverMaximizeButton(lParam))
+            if (isWin11)
             {
-                handled = true;
-                return new IntPtr(HTMAXBUTTON);
-            }
+                if (msg == WM_NCHITTEST && IsPointOverMaximizeButton(lParam))
+                {
+                    handled = true;
+                    return new IntPtr(HTMAXBUTTON);
+                }
 
-            if (msg == WM_NCLBUTTONDOWN && wParam.ToInt32() == HTMAXBUTTON)
-            {
-                snapHoverPressed = true;
-                handled = true;
-                return IntPtr.Zero;
-            }
+                if (msg == WM_NCLBUTTONDOWN && wParam.ToInt32() == HTMAXBUTTON)
+                {
+                    snapHoverPressed = true;
+                    handled = true;
+                    return IntPtr.Zero;
+                }
 
-            if (msg == WM_NCLBUTTONUP && wParam.ToInt32() == HTMAXBUTTON && snapHoverPressed)
-            {
-                snapHoverPressed = false;
-                toggleMaximize?.Invoke();
-                handled = true;
-                return IntPtr.Zero;
+                if (msg == WM_NCLBUTTONUP && wParam.ToInt32() == HTMAXBUTTON && snapHoverPressed)
+                {
+                    snapHoverPressed = false;
+                    toggleMaximize?.Invoke();
+                    handled = true;
+                    return IntPtr.Zero;
+                }
+
+                if (msg == WM_NCMOUSELEAVE || msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED)
+                {
+                    snapHoverPressed = false;
+                }
             }
 
             return IntPtr.Zero;
@@ -154,6 +180,10 @@ namespace MajorCraftLauncher.Core
                     mmi.ptMaxPosition.Y = Math.Abs(work.Top - mon.Top);
                     mmi.ptMaxSize.X = Math.Abs(work.Right - work.Left);
                     mmi.ptMaxSize.Y = Math.Abs(work.Bottom - work.Top);
+                    if (mmi.ptMaxTrackSize.X > 0 && mmi.ptMaxTrackSize.X < mmi.ptMaxSize.X)
+                        mmi.ptMaxTrackSize.X = mmi.ptMaxSize.X;
+                    if (mmi.ptMaxTrackSize.Y > 0 && mmi.ptMaxTrackSize.Y < mmi.ptMaxSize.Y)
+                        mmi.ptMaxTrackSize.Y = mmi.ptMaxSize.Y;
 
                     // Respect WPF MinWidth / MinHeight scaled to monitor DPI
                     var source = PresentationSource.FromVisual(window);

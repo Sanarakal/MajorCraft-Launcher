@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
-function New-BadgeBitmap([System.Drawing.Image]$SourceImg, [int]$Size) {
+function New-HeadIconBitmap([System.Drawing.Image]$SourceImg, [int]$Size) {
     $bmp = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     try {
@@ -17,39 +17,9 @@ function New-BadgeBitmap([System.Drawing.Image]$SourceImg, [int]$Size) {
         $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
         $g.Clear([System.Drawing.Color]::Transparent)
 
-        $pad = if ($Size -le 16) { 0.0 } else { [float]($Size * 0.03) }
+        $pad = if ($Size -le 16) { 0.0 } else { [float]($Size * 0.02) }
         $box = [float]($Size - $pad * 2)
-        $rad = [float]($box * 0.22)
-        $d = $rad * 2
-
-        $bgPath = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $bgPath.AddArc($pad, $pad, $d, $d, 180, 90)
-        $bgPath.AddArc($pad + $box - $d, $pad, $d, $d, 270, 90)
-        $bgPath.AddArc($pad + $box - $d, $pad + $box - $d, $d, $d, 0, 90)
-        $bgPath.AddArc($pad, $pad + $box - $d, $d, $d, 90, 90)
-        $bgPath.CloseFigure()
-
-        $state = $g.Save()
-        $g.SetClip($bgPath)
-        $zoom = $box * 0.04
-        $g.DrawImage($SourceImg, ($pad - $zoom), ($pad - $zoom * 0.5), ($box + $zoom * 2), ($box + $zoom * 2))
-        $g.Restore($state)
-
-        if ($Size -ge 24) {
-            $pt1 = New-Object System.Drawing.PointF($pad, $pad)
-            $pt2 = New-Object System.Drawing.PointF(($pad + $box), ($pad + $box))
-            $borderBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-                $pt1, $pt2,
-                [System.Drawing.Color]::FromArgb(235, 255, 107, 43),
-                [System.Drawing.Color]::FromArgb(235, 139, 92, 246)
-            )
-            $penWidth = [Math]::Max(1.2, [float]($Size * 0.036))
-            $borderPen = New-Object System.Drawing.Pen($borderBrush, $penWidth)
-            $g.DrawPath($borderPen, $bgPath)
-            $borderPen.Dispose()
-            $borderBrush.Dispose()
-        }
-        $bgPath.Dispose()
+        $g.DrawImage($SourceImg, $pad, $pad, $box, $box)
     } finally {
         $g.Dispose()
     }
@@ -65,7 +35,7 @@ $pngBlobs = New-Object 'System.Collections.Generic.List[byte[]]'
 $srcImg = [System.Drawing.Image]::FromFile($MasterPng)
 try {
     foreach ($s in $sizes) {
-        $bmp = New-BadgeBitmap -SourceImg $srcImg -Size $s
+        $bmp = New-HeadIconBitmap -SourceImg $srcImg -Size $s
         $ms = New-Object System.IO.MemoryStream
         try {
             $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)

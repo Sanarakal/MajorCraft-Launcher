@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace MajorCraftLauncher.Core
 {
@@ -15,6 +16,15 @@ namespace MajorCraftLauncher.Core
             this.config = config;
         }
 
+        public static bool ShouldUseZgc(JavaInstallation java, bool preferZgc, int ramMb, int processorCount)
+        {
+            if (!preferZgc || java == null || !java.SupportsZgc) return false;
+            // On older 2-4 core CPUs or <= 3 GB heap, ZGC concurrent marking saturates CPU and slows startup; G1GC is faster.
+            if (processorCount > 0 && processorCount <= 4) return false;
+            if (ramMb > 0 && ramMb < 3584) return false;
+            return true;
+        }
+
         public static List<string> BuildGcArgs(JavaInstallation java, bool preferZgc)
         {
             var gc = new List<string>();
@@ -23,6 +33,7 @@ namespace MajorCraftLauncher.Core
                 gc.Add("-XX:+UseZGC");
                 if (java.SupportsExplicitZGenerational)
                     gc.Add("-XX:+ZGenerational");
+                gc.Add("-XX:+DisableExplicitGC");
             }
             else if (java == null || java.IsHotSpot)
             {
@@ -30,6 +41,9 @@ namespace MajorCraftLauncher.Core
                 gc.Add("-XX:MaxGCPauseMillis=30");
                 gc.Add("-XX:G1NewSizePercent=20");
                 gc.Add("-XX:G1ReservePercent=20");
+                gc.Add("-XX:InitiatingHeapOccupancyPercent=35");
+                gc.Add("-XX:+ParallelRefProcEnabled");
+                gc.Add("-XX:+DisableExplicitGC");
             }
             return gc;
         }
@@ -91,11 +105,12 @@ namespace MajorCraftLauncher.Core
             string serverAddress = config.GetEffectiveServerAddress(profile);
             string serverDisplayName = "\u00a76\u00a7lМайорКрафт \u00a78\u00b7 \u00a7f" + (profile?.Name ?? "Лёгкий HiTech");
 
+            bool useZgc = ShouldUseZgc(java, config.Preferences.UseZgc, ramMb, Environment.ProcessorCount);
             var args = new List<string>();
-            // JVM memory & GC (adaptive to Java 21-22 vs Java 23+ vs OpenJ9)
+            // JVM memory & GC (adaptive to CPU cores, RAM, Java 21-22 vs Java 23+ vs OpenJ9)
             args.Add("-Xms" + minRamMb + "M");
             args.Add("-Xmx" + ramMb + "M");
-            args.AddRange(BuildGcArgs(java, config.Preferences.UseZgc));
+            args.AddRange(BuildGcArgs(java, useZgc));
             if (java.IsHotSpot)
                 args.Add("-XX:+UnlockExperimentalVMOptions");
             args.Add("-Dfile.encoding=UTF-8");
@@ -103,9 +118,11 @@ namespace MajorCraftLauncher.Core
             args.Add("-Dstderr.encoding=UTF-8");
 
             // Pass active server address to MajorCraftUiMod (title screen quick-play button)
-            if (!string.IsNullOrWhiteSpace(serverAddress))
-                args.Add("-Dmajorcraft.server=" + serverAddress);
-            args.Add("-Dmajorcraft.serverName=" + serverDisplayName);
+            string cleanServerAddr = SanitizeLaunchArg(serverAddress);
+            string cleanServerName = SanitizeLaunchArg(serverDisplayName);
+            if (!string.IsNullOrWhiteSpace(cleanServerAddr))
+                args.Add("-Dmajorcraft.server=" + cleanServerAddr);
+            args.Add("-Dmajorcraft.serverName=" + cleanServerName);
 
             // Authlib-Injector agent for unified MajorCraft accounts & skins
             args.Add("-javaagent:" + authlibInjectorJar + "=" + authUrl);
@@ -142,7 +159,7 @@ namespace MajorCraftLauncher.Core
 
             // Game arguments
             args.Add("--username");
-            args.Add(account.Username);
+            args.Add(SanitizeLaunchArg(account.Username));
             args.Add("--version");
             args.Add("MajorCraft-" + ctx.MinecraftVersion);
             args.Add("--gameDir");
@@ -152,9 +169,9 @@ namespace MajorCraftLauncher.Core
             args.Add("--assetIndex");
             args.Add(ctx.AssetIndexId);
             args.Add("--uuid");
-            args.Add(account.Uuid.Replace("-", ""));
+            args.Add(SanitizeLaunchArg(account.Uuid).Replace("-", ""));
             args.Add("--accessToken");
-            args.Add(account.AccessToken);
+            args.Add(SanitizeLaunchArg(account.AccessToken));
             args.Add("--userType");
             args.Add("mojang");
             args.Add("--versionType");
@@ -172,10 +189,10 @@ namespace MajorCraftLauncher.Core
                 args.Add(Math.Max(480, config.Preferences.WindowHeight).ToString());
             }
 
-            if (config.Preferences.AutoConnect && !string.IsNullOrWhiteSpace(serverAddress))
+            if (config.Preferences.AutoConnect && !string.IsNullOrWhiteSpace(cleanServerAddr))
             {
                 args.Add("--quickPlayMultiplayer");
-                args.Add(serverAddress);
+                args.Add(cleanServerAddr);
             }
 
             string commandLine = string.Join(" ", args.Select(QuoteArgument));
@@ -190,38 +207,80 @@ namespace MajorCraftLauncher.Core
                 CreateNoWindow = true
             };
 
-            string gcLabel = config.Preferences.UseZgc && java.SupportsZgc ? "ZGC" : "G1GC";
+            string gcLabel = useZgc ? "ZGC" : "G1GC";
+            if (config.Preferences.UseZgc && java.SupportsZgc && !useZgc)
+                onLogLine?.Invoke(string.Format("[Launch] Компактный/старый ПК ({0} ядер, RAM {1} МБ): выбран быстрый G1GC вместо ZGC для ускорения запуска.", Environment.ProcessorCount, ramMb));
             onLogLine?.Invoke(string.Format("[Launch] Запускаем Minecraft {0} (Fabric {1}), Java {2} ({3}), RAM {4} МБ…",
                 ctx.MinecraftVersion, ctx.FabricVersion, java.MajorVersion, gcLabel, ramMb));
             if (config.Preferences.AutoConnect && !string.IsNullOrWhiteSpace(serverAddress))
                 onLogLine?.Invoke("[Launch] Автоподключение: " + serverAddress);
 
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            proc.OutputDataReceived += (s, e) => { if (e.Data != null) onLogLine?.Invoke(e.Data); };
-            proc.ErrorDataReceived += (s, e) => { if (e.Data != null) onLogLine?.Invoke("[STDERR] " + e.Data); };
+            var outEof = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var errEof = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            proc.OutputDataReceived += (s, e) =>
+            {
+                if (e.Data == null) outEof.TrySetResult(true);
+                else onLogLine?.Invoke(CrashAnalyzer.SanitizeText(e.Data));
+            };
+            proc.ErrorDataReceived += (s, e) =>
+            {
+                if (e.Data == null) errEof.TrySetResult(true);
+                else onLogLine?.Invoke("[STDERR] " + CrashAnalyzer.SanitizeText(e.Data));
+            };
             proc.Exited += (s, e) =>
             {
                 int code = -1;
                 try { code = proc.ExitCode; } catch { }
-                onExited?.Invoke(code);
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.WhenAny(Task.WhenAll(outEof.Task, errEof.Task), Task.Delay(750)).ConfigureAwait(false);
+                    }
+                    catch { }
+                    onExited?.Invoke(code);
+                });
             };
 
-            if (!proc.Start())
-                throw new InvalidOperationException("Не удалось запустить процесс Java для Minecraft.");
+            try
+            {
+                if (!proc.Start())
+                    throw new InvalidOperationException("Не удалось запустить процесс Java для Minecraft.");
 
-            proc.BeginOutputReadLine();
-            proc.BeginErrorReadLine();
-            return proc;
+                proc.BeginOutputReadLine();
+                proc.BeginErrorReadLine();
+                return proc;
+            }
+            catch
+            {
+                try { proc.Dispose(); } catch { }
+                throw;
+            }
+        }
+
+        public static string SanitizeLaunchArg(string arg)
+        {
+            if (string.IsNullOrEmpty(arg)) return "";
+            var sb = new StringBuilder(arg.Length);
+            foreach (char c in arg)
+            {
+                if (c == '\0' || c == '\r' || c == '\n' || c == '\v' || c == '\f') continue;
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         public static string QuoteArgument(string arg)
         {
             if (string.IsNullOrEmpty(arg)) return "\"\"";
-            if (arg.IndexOfAny(new[] { ' ', '\t', '"', '\n' }) < 0) return arg;
+            string clean = arg.IndexOf('\0') >= 0 ? arg.Replace("\0", "") : arg;
+            if (string.IsNullOrEmpty(clean)) return "\"\"";
+            if (clean.IndexOfAny(new[] { ' ', '\t', '"', '\n', '\r', '\v' }) < 0) return clean;
             var sb = new StringBuilder();
             sb.Append('"');
             int backslashes = 0;
-            foreach (char c in arg)
+            foreach (char c in clean)
             {
                 if (c == '\\')
                 {

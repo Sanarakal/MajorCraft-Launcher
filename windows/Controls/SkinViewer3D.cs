@@ -45,10 +45,12 @@ namespace MajorCraftLauncher.Controls
         private double currentPitch = 6;
         private double animPhase;
         private double lastElapsedSec;
+        private double lastInactiveRenderSec;
         private bool animating;
         private bool externallyPaused;
         private string currentPose = "walk"; // walk | idle | back
         private Window hostWindow;
+        private static BitmapSource cachedDefaultSkin;
 
         public SkinViewer3D()
         {
@@ -105,7 +107,7 @@ namespace MajorCraftLauncher.Controls
             {
                 if (e.ClickCount == 2)
                 {
-                    targetYaw = -22;
+                    SetTargetYawShortest(-22);
                     targetPitch = 6;
                     return;
                 }
@@ -179,16 +181,26 @@ namespace MajorCraftLauncher.Controls
             BitmapSource skin = null;
             if (pngBytes != null && pngBytes.Length > 32)
             {
-                try { skin = DecodeFrozenBitmap(pngBytes); }
+                try
+                {
+                    var decoded = DecodeFrozenBitmap(pngBytes);
+                    if (decoded != null && decoded.PixelWidth >= 64 && decoded.PixelHeight >= 32)
+                        skin = decoded;
+                }
                 catch { skin = null; }
             }
             if (skin == null)
-                skin = CreateDefaultMajorCraftSkin();
+                skin = GetDefaultMajorCraftSkin();
 
             BitmapSource cape = null;
             if (capeBytes != null && capeBytes.Length > 32)
             {
-                try { cape = DecodeFrozenBitmap(capeBytes); }
+                try
+                {
+                    var decodedCape = DecodeFrozenBitmap(capeBytes);
+                    if (decodedCape != null && decodedCape.PixelWidth >= 64 && decodedCape.PixelHeight >= 32)
+                        cape = decodedCape;
+                }
                 catch { cape = null; }
             }
 
@@ -218,6 +230,12 @@ namespace MajorCraftLauncher.Controls
 
         public string CurrentPose => currentPose;
 
+        private void SetTargetYawShortest(double desiredDegrees)
+        {
+            double delta = ((desiredDegrees - currentYaw) % 360.0 + 540.0) % 360.0 - 180.0;
+            targetYaw = currentYaw + delta;
+        }
+
         public void SetPose(string pose)
         {
             string norm = string.Equals(pose, "idle", StringComparison.OrdinalIgnoreCase)
@@ -226,12 +244,12 @@ namespace MajorCraftLauncher.Controls
             currentPose = norm;
             if (norm == "back")
             {
-                targetYaw = 158;
+                SetTargetYawShortest(158);
                 targetPitch = 6;
             }
             else
             {
-                targetYaw = -22;
+                SetTargetYawShortest(-22);
                 targetPitch = 6;
             }
         }
@@ -255,6 +273,7 @@ namespace MajorCraftLauncher.Controls
             animating = true;
             frameClock.Restart();
             lastElapsedSec = 0;
+            lastInactiveRenderSec = 0;
             CompositionTarget.Rendering += OnRenderFrame;
         }
 
@@ -274,6 +293,12 @@ namespace MajorCraftLauncher.Controls
                 return;
             }
             double now = frameClock.Elapsed.TotalSeconds;
+            if (hostWindow != null && !hostWindow.IsActive && !isDragging)
+            {
+                if (now - lastInactiveRenderSec < 0.12)
+                    return;
+                lastInactiveRenderSec = now;
+            }
             double dt = Math.Max(0.001, Math.Min(0.05, now - lastElapsedSec));
             lastElapsedSec = now;
 
@@ -320,7 +345,7 @@ namespace MajorCraftLauncher.Controls
             int s = Math.Max(1, skin.PixelWidth / 64);
 
             // Build ONE crisp atlas material for the entire character (down from 72 separate textures/materials!)
-            var skinMaterial = CreateAtlasMaterial(skin, factor: 4);
+            var skinMaterial = CreateAtlasMaterial(skin);
             byte[] skinPixels = ExtractBgraPixels(skin);
 
             // Coordinates: feet at Y = -14, head top at Y = +18 (centered around Y = +2)
@@ -374,7 +399,7 @@ namespace MajorCraftLauncher.Controls
             if (cape != null && cape.PixelWidth >= 64 && cape.PixelHeight >= 32)
             {
                 int cs = Math.Max(1, cape.PixelWidth / 64);
-                var capeMaterial = CreateAtlasMaterial(cape, factor: 4);
+                var capeMaterial = CreateAtlasMaterial(cape);
                 var capeGroup = new Model3DGroup();
                 var capeTx = new Transform3DGroup();
                 capeTx.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 1, 0), 180), 0, 9.8, -2.75));
@@ -385,17 +410,19 @@ namespace MajorCraftLauncher.Controls
             }
         }
 
-        private static DiffuseMaterial CreateAtlasMaterial(BitmapSource sheet, int factor)
+        private static DiffuseMaterial CreateAtlasMaterial(BitmapSource sheet)
         {
-            BitmapSource crisp = UpscaleNearest(sheet, factor);
-            var brush = new ImageBrush(crisp)
+            bool isHd = sheet.PixelWidth >= 256;
+            int factor = isHd ? 1 : Math.Max(1, 256 / Math.Max(64, sheet.PixelWidth));
+            BitmapSource prepared = factor > 1 ? UpscaleNearest(sheet, factor) : sheet;
+            var brush = new ImageBrush(prepared)
             {
                 Stretch = Stretch.Fill,
                 TileMode = TileMode.None,
                 ViewportUnits = BrushMappingMode.Absolute,
                 Viewport = new Rect(0, 0, 1, 1)
             };
-            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.NearestNeighbor);
+            RenderOptions.SetBitmapScalingMode(brush, isHd ? BitmapScalingMode.Fant : BitmapScalingMode.NearestNeighbor);
             brush.Freeze();
             var mat = new DiffuseMaterial(brush);
             mat.Freeze();
@@ -576,6 +603,13 @@ namespace MajorCraftLauncher.Controls
                 bi.Freeze();
                 return bi;
             }
+        }
+
+        private static BitmapSource GetDefaultMajorCraftSkin()
+        {
+            if (cachedDefaultSkin == null)
+                cachedDefaultSkin = CreateDefaultMajorCraftSkin();
+            return cachedDefaultSkin;
         }
 
         private static BitmapSource CreateDefaultMajorCraftSkin()

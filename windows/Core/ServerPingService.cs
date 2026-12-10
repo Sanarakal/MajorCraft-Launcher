@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
@@ -17,7 +18,11 @@ namespace MajorCraftLauncher.Core
 
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(7) };
+            var handler = new HttpClientHandler
+            {
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+            };
+            var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(7) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("MajorCraftLauncher/" + UpdaterService.GetCurrentVersionString());
             return client;
         }
@@ -57,13 +62,47 @@ namespace MajorCraftLauncher.Core
             return null;
         }
 
+        public async Task<SeasonStateInfo> FetchSeasonAsync(string siteOrigin, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(siteOrigin)) return null;
+            try
+            {
+                string url = siteOrigin.TrimEnd('/') + "/api/season";
+                using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                using (var resp = await Http.SendAsync(req, ct).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode) return null;
+                    byte[] bytes = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    return LauncherConfig.ReadJsonBytes<SeasonStateInfo>(bytes);
+                }
+            }
+            catch { }
+            return null;
+        }
+
         public async Task<ServerStatusInfo> FetchStatusAsync(string siteOrigin, string serverAddress, CancellationToken ct = default)
         {
             var direct = await PingMinecraftTcpAsync(serverAddress, ct).ConfigureAwait(false);
             if (direct != null && direct.Online)
                 return direct;
 
-            if (!string.IsNullOrWhiteSpace(siteOrigin))
+            bool allowHttpFallback = !string.IsNullOrWhiteSpace(siteOrigin);
+            if (allowHttpFallback && !string.IsNullOrWhiteSpace(serverAddress))
+            {
+                try
+                {
+                    string siteHost = new Uri(siteOrigin.Trim()).Host;
+                    string targetHost = MinecraftInstaller.ExtractHostFromAddress(serverAddress);
+                    if (!string.IsNullOrWhiteSpace(siteHost) && !string.IsNullOrWhiteSpace(targetHost) &&
+                        !string.Equals(siteHost, targetHost, StringComparison.OrdinalIgnoreCase))
+                    {
+                        allowHttpFallback = false;
+                    }
+                }
+                catch { }
+            }
+
+            if (allowHttpFallback)
             {
                 try
                 {
@@ -106,17 +145,43 @@ namespace MajorCraftLauncher.Core
             return new ServerStatusInfo { Online = false, Players = 0, MaxPlayers = 24 };
         }
 
-        public static async Task<ServerStatusInfo> PingMinecraftTcpAsync(string address, CancellationToken ct = default)
+        internal static bool ParseHostAndPort(string address, out string host, out int port)
         {
-            if (string.IsNullOrWhiteSpace(address)) return null;
-            string host = address.Trim();
-            int port = 25565;
-            int idx = host.LastIndexOf(':');
-            if (idx > 0 && int.TryParse(host.Substring(idx + 1), out int parsedPort) && parsedPort > 0 && parsedPort <= 65535)
+            host = null;
+            port = 25565;
+            if (string.IsNullOrWhiteSpace(address)) return false;
+            string raw = address.Trim();
+            if (raw.StartsWith("[", StringComparison.Ordinal))
+            {
+                int end = raw.IndexOf(']');
+                if (end <= 1) return false;
+                host = raw.Substring(1, end - 1).Trim();
+                if (end + 1 < raw.Length && raw[end + 1] == ':')
+                {
+                    if (int.TryParse(raw.Substring(end + 2), out int p) && p > 0 && p <= 65535)
+                        port = p;
+                }
+                return !string.IsNullOrWhiteSpace(host);
+            }
+
+            int firstColon = raw.IndexOf(':');
+            int lastColon = raw.LastIndexOf(':');
+            if (firstColon > 0 && firstColon == lastColon &&
+                int.TryParse(raw.Substring(lastColon + 1), out int parsedPort) && parsedPort > 0 && parsedPort <= 65535)
             {
                 port = parsedPort;
-                host = host.Substring(0, idx);
+                host = raw.Substring(0, lastColon).Trim();
             }
+            else
+            {
+                host = raw;
+            }
+            return !string.IsNullOrWhiteSpace(host);
+        }
+
+        public static async Task<ServerStatusInfo> PingMinecraftTcpAsync(string address, CancellationToken ct = default)
+        {
+            if (!ParseHostAndPort(address, out string host, out int port)) return null;
 
             try
             {
@@ -166,6 +231,7 @@ namespace MajorCraftLauncher.Core
                                 int packetId = ReadVarInt(pms);
                                 if (packetId != 0x00) return null;
                                 int strLen = ReadVarInt(pms);
+                                if (strLen <= 0 || strLen > packetBuf.Length) return null;
                                 byte[] jsonBytes = ReadExact(pms, strLen);
                                 string jsonStr = Encoding.UTF8.GetString(jsonBytes);
                                 var json = new JavaScriptSerializer();

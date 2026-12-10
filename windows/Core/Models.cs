@@ -16,6 +16,20 @@ namespace MajorCraftLauncher.Core
         [DataMember(Name = "registerUrl")] public string RegisterUrl { get; set; } = "https://world404.ru/register";
         [DataMember(Name = "siteUrl")] public string SiteUrl { get; set; } = "https://world404.ru";
         [DataMember(Name = "newsUrl")] public string NewsUrl { get; set; } = "https://world404.ru/api/news";
+
+        [OnDeserializing]
+        private void InitDefaults(StreamingContext ctx)
+        {
+            Name = "МайорКрафт";
+            Accent = "#FF6B2B";
+            CatalogUrl = "https://world404.ru/catalog.json";
+            ManifestUrl = "https://world404.ru/api/launcher/windows-manifest.json";
+            AuthlibInjectorUrl = "https://world404.ru/api/authlib-injector";
+            AccountUrl = "https://world404.ru/cabinet";
+            RegisterUrl = "https://world404.ru/register";
+            SiteUrl = "https://world404.ru";
+            NewsUrl = "https://world404.ru/api/news";
+        }
     }
 
     [DataContract]
@@ -86,6 +100,17 @@ namespace MajorCraftLauncher.Core
     }
 
     [DataContract]
+    public sealed class SeasonStateInfo
+    {
+        [DataMember(Name = "active")] public bool Active { get; set; }
+        [DataMember(Name = "id")] public string Id { get; set; }
+        [DataMember(Name = "theme")] public string Theme { get; set; }
+        [DataMember(Name = "title")] public string Title { get; set; }
+        [DataMember(Name = "subtitle")] public string Subtitle { get; set; }
+        [DataMember(Name = "isNewYearReached")] public bool IsNewYearReached { get; set; }
+    }
+
+    [DataContract]
     public sealed class UserPreferences
     {
         [DataMember(Name = "ramMb")] public int RamMb { get; set; } = 0; // 0 = Auto
@@ -96,6 +121,7 @@ namespace MajorCraftLauncher.Core
         [DataMember(Name = "useZgc")] public bool UseZgc { get; set; } = true;
         [DataMember(Name = "highPerfGpu")] public bool HighPerfGpu { get; set; } = true;
         [DataMember(Name = "discordRpc")] public bool DiscordRpc { get; set; } = true;
+        [DataMember(Name = "winterTheme")] public bool WinterTheme { get; set; } = true;
         [DataMember(Name = "graphicsPreset")] public string GraphicsPreset { get; set; } = "auto"; // auto | ultra | fast | off
         [DataMember(Name = "selectedProfileId")] public string SelectedProfileId { get; set; } = "hitech";
         [DataMember(Name = "windowWidth")] public int WindowWidth { get; set; } = 1280;
@@ -105,6 +131,29 @@ namespace MajorCraftLauncher.Core
         [DataMember(Name = "customJvmArgs")] public string CustomJvmArgs { get; set; } = "";
         [DataMember(Name = "language")] public string Language { get; set; } = "ru"; // ru | en
         [DataMember(Name = "dismissInstallPrompt")] public bool DismissInstallPrompt { get; set; } = false;
+
+        [OnDeserializing]
+        private void InitDefaults(StreamingContext ctx)
+        {
+            RamMb = 0;
+            AutoConnect = true;
+            Fullscreen = false;
+            HideOnLaunch = true;
+            MinimizeToTray = true;
+            UseZgc = true;
+            HighPerfGpu = true;
+            DiscordRpc = true;
+            WinterTheme = true;
+            GraphicsPreset = "auto";
+            SelectedProfileId = "hitech";
+            WindowWidth = 1280;
+            WindowHeight = 720;
+            CustomServerAddress = "";
+            CustomJavaPath = "";
+            CustomJvmArgs = "";
+            Language = "ru";
+            DismissInstallPrompt = false;
+        }
 
         [OnDeserialized]
         private void EnsureDefaults(StreamingContext ctx)

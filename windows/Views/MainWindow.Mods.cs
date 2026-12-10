@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -30,28 +31,67 @@ namespace MajorCraftLauncher
         private static readonly Brush ModCatTextBrush = FrozenSolid(0xFF, 0xDD, 0xD6, 0xFE);
         private static readonly Brush ModVerTextBrush = FrozenSolid(0xFF, 0x7D, 0xD3, 0xFC);
 
+        private readonly List<Tuple<Border, ModInfo, string>> modCardEntries = new List<Tuple<Border, ModInfo, string>>();
+
         private void RebuildModsCards()
         {
             ModsCardsPanel.Children.Clear();
+            modCardEntries.Clear();
             if (currentProfile?.Mods == null) return;
-
-            string query = (ModSearchBox?.Text ?? "").Trim();
-            string selectedCat = GetSelectedModCategory();
 
             foreach (var mod in currentProfile.Mods)
             {
                 string cat = string.IsNullOrWhiteSpace(mod.Category) ? "Утилиты" : mod.Category;
+                var card = BuildModCard(mod, cat);
+                modCardEntries.Add(Tuple.Create(card, mod, cat));
+                ModsCardsPanel.Children.Add(card);
+            }
+            FilterModsCards();
+        }
+
+        private void FilterModsCards()
+        {
+            string lang = LocalizationService.NormalizeLang(config?.Preferences?.Language);
+            int total = modCardEntries.Count;
+            if (total == 0)
+            {
+                if (ModsFilterCountText != null) ModsFilterCountText.Text = LocalizationService.F(lang, "ModsShowingFmt", 0, 0);
+                if (ModsEmptyPanel != null) ModsEmptyPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            string query = (ModSearchBox?.Text ?? "").Trim();
+            string selectedCat = GetSelectedModCategory();
+            int shown = 0;
+
+            foreach (var entry in modCardEntries)
+            {
+                var card = entry.Item1;
+                var mod = entry.Item2;
+                string cat = entry.Item3;
+                bool visible = true;
                 if (selectedCat != null && !string.Equals(cat, selectedCat, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (!string.IsNullOrEmpty(query))
+                    visible = false;
+                if (visible && !string.IsNullOrEmpty(query))
                 {
-                    bool hit = (mod.Name ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    visible = (mod.Name ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
                         || (mod.Summary ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
                         || cat.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (!hit) continue;
                 }
-                ModsCardsPanel.Children.Add(BuildModCard(mod, cat));
+                card.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                if (visible) shown++;
             }
+
+            if (ModsFilterCountText != null)
+                ModsFilterCountText.Text = LocalizationService.F(lang, "ModsShowingFmt", shown, total);
+            if (ModsEmptyPanel != null)
+                ModsEmptyPanel.Visibility = shown == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void ResetModsFilter_Click(object sender, RoutedEventArgs e)
+        {
+            if (ModCatAll != null) ModCatAll.IsChecked = true;
+            if (ModSearchBox != null) ModSearchBox.Clear();
+            FilterModsCards();
         }
 
         private string GetSelectedModCategory()
@@ -74,7 +114,7 @@ namespace MajorCraftLauncher
             return Math.Max(260, Math.Floor((avail - (cols * 10)) / cols));
         }
 
-        private void ModsScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
+        private void RecalculateModCardWidths()
         {
             if (ModsCardsPanel == null || ModsCardsPanel.Children.Count == 0) return;
             double w = ComputeModCardWidth();
@@ -84,7 +124,27 @@ namespace MajorCraftLauncher
             }
         }
 
-        private UIElement BuildModCard(ModInfo mod, string category)
+        private void ModsScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            RecalculateModCardWidths();
+        }
+
+        private static string TranslateModCategory(string canonicalCat, string lang)
+        {
+            if (!string.Equals(LocalizationService.NormalizeLang(lang), "en", StringComparison.Ordinal))
+                return canonicalCat;
+            switch ((canonicalCat ?? "").Trim())
+            {
+                case "Контент": return LocalizationService.T("en", "ModCatContent");
+                case "Интерфейс": return LocalizationService.T("en", "ModCatUi");
+                case "FPS и графика": return LocalizationService.T("en", "ModCatFps");
+                case "Шейдеры": return LocalizationService.T("en", "ModCatShaders");
+                case "Карта и чат": return LocalizationService.T("en", "ModCatSocial");
+                default: return LocalizationService.T("en", "ModCatUtils");
+            }
+        }
+
+        private Border BuildModCard(ModInfo mod, string category)
         {
             var card = new Border
             {
@@ -150,6 +210,7 @@ namespace MajorCraftLauncher
             };
             Grid.SetColumn(nameBlock, 0);
             topRow.Children.Add(nameBlock);
+            string displayCategory = TranslateModCategory(category, config?.Preferences?.Language);
             var catPill = new Border
             {
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -157,7 +218,7 @@ namespace MajorCraftLauncher
                 Background = ModCatBgBrush,
                 CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(6, 1, 6, 1),
-                Child = new TextBlock { Text = category, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = ModCatTextBrush }
+                Child = new TextBlock { Text = displayCategory, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = ModCatTextBrush }
             };
             Grid.SetColumn(catPill, 1);
             topRow.Children.Add(catPill);
